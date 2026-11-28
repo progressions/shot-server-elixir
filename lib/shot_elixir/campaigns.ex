@@ -39,6 +39,15 @@ defmodule ShotElixir.Campaigns do
     end
   end
 
+  @doc """
+  Lightweight campaign lookup without preloading user, members, image_positions,
+  or ActiveStorage image URLs. Intended for authorization and ownership checks.
+  """
+  def get_campaign_basic(id) do
+    id = Slug.extract_uuid(id)
+    Repo.get(Campaign, id)
+  end
+
   def get_user_campaigns(user_id) do
     query =
       from c in Campaign,

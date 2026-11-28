@@ -123,7 +123,7 @@ defmodule ShotElixirWeb.Api.V2.PlayerViewTokenController do
   end
 
   defp get_campaign_with_gm_access(campaign_id, user) do
-    case Campaigns.get_campaign(campaign_id) do
+    case Campaigns.get_campaign_basic(campaign_id) do
       nil ->
         {:error, :not_found, "Campaign not found"}
 

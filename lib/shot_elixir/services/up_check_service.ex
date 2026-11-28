@@ -7,7 +7,8 @@ defmodule ShotElixir.Services.UpCheckService do
   alias ShotElixir.{Repo, Fights, Characters}
   alias ShotElixir.Fights.Fight
 
-  def apply_up_check(%Fight{} = fight, params) do
+  def apply_up_check(%Fight{} = fight, params, opts \\ []) do
+    should_broadcast = Keyword.get(opts, :broadcast, true)
     Logger.info("Applying up check for fight #{fight.id}")
 
     Repo.transaction(fn ->
@@ -42,7 +43,7 @@ defmodule ShotElixir.Services.UpCheckService do
       fight
     end)
     |> case do
-      {:ok, fight} -> Fights.touch_fight(fight)
+      {:ok, fight} -> Fights.touch_fight(fight, broadcast: should_broadcast)
       error -> error
     end
   end
@@ -63,7 +64,7 @@ defmodule ShotElixir.Services.UpCheckService do
       |> Enum.concat(["out_of_fight"])
       |> Enum.uniq()
 
-    case Characters.update_character(character, %{"status" => new_status}) do
+    case Characters.update_character(character, %{"status" => new_status}, broadcast: false) do
       {:ok, _} ->
         Logger.info("❌ UP CHECK FAILED: #{character.name} is out of the fight")
         :ok
@@ -75,7 +76,7 @@ defmodule ShotElixir.Services.UpCheckService do
 
   # Update character status with logging
   defp update_character_status(character, new_status, reason) do
-    case Characters.update_character(character, %{"status" => new_status}) do
+    case Characters.update_character(character, %{"status" => new_status}, broadcast: false) do
       {:ok, _} ->
         Logger.info("✅ UP CHECK SUCCESS: #{character.name} stays in the fight (#{reason})")
         :ok

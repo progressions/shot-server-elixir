@@ -13,8 +13,12 @@ defmodule ShotElixir.ActiveStorage do
   alias ShotElixirWeb.CampaignChannel
   alias Ecto.Multi
 
+  @image_cache :image_cache
+  @image_cache_ttl :timer.hours(1)
+  @no_image_sentinel :__no_image__
+
   @doc """
-  Gets the image URL for a record by querying ActiveStorage tables.
+  Gets the image URL for a record by querying ActiveStorage tables (backed by Cachex).
   Returns nil if no image is attached.
 
   ## Examples
@@ -27,6 +31,29 @@ defmodule ShotElixir.ActiveStorage do
   """
   def get_image_url(record_type, record_id)
       when is_binary(record_type) and is_binary(record_id) do
+    if image_cache_enabled?() do
+      cache_key = image_cache_key(record_type, record_id)
+
+      case Cachex.get(@image_cache, cache_key) do
+        {:ok, @no_image_sentinel} ->
+          nil
+
+        {:ok, url} when is_binary(url) ->
+          url
+
+        _ ->
+          url = fetch_image_url_from_db(record_type, record_id)
+          put_cached_image_url(cache_key, url)
+          url
+      end
+    else
+      fetch_image_url_from_db(record_type, record_id)
+    end
+  end
+
+  def get_image_url(_record_type, _record_id), do: nil
+
+  defp fetch_image_url_from_db(record_type, record_id) do
     query =
       from a in Attachment,
         join: b in Blob,
@@ -42,10 +69,8 @@ defmodule ShotElixir.ActiveStorage do
     end
   end
 
-  def get_image_url(_record_type, _record_id), do: nil
-
   @doc """
-  Loads image URLs for multiple records efficiently using a single query.
+  Loads image URLs for multiple records efficiently using Cachex + a single query for misses.
   Returns a map of record_id => image_url.
 
   ## Examples
@@ -53,30 +78,89 @@ defmodule ShotElixir.ActiveStorage do
       iex> get_image_urls_for_records("Character", [id1, id2, id3])
       %{id1 => "https://...", id2 => nil, id3 => "https://..."}
   """
+  def get_image_urls_for_records(_record_type, []), do: %{}
+
   def get_image_urls_for_records(record_type, record_ids)
       when is_binary(record_type) and is_list(record_ids) do
+    unique_ids = Enum.uniq(record_ids)
+
+    if image_cache_enabled?() do
+      {cached, missed_ids} =
+        Enum.reduce(unique_ids, {%{}, []}, fn id, {hits, misses} ->
+          case Cachex.get(@image_cache, image_cache_key(record_type, id)) do
+            {:ok, @no_image_sentinel} -> {Map.put(hits, id, nil), misses}
+            {:ok, url} when is_binary(url) -> {Map.put(hits, id, url), misses}
+            _ -> {hits, [id | misses]}
+          end
+        end)
+
+      if missed_ids == [] do
+        cached
+      else
+        fetched = fetch_image_urls_from_db(record_type, missed_ids)
+
+        Enum.each(fetched, fn {id, url} ->
+          put_cached_image_url(image_cache_key(record_type, id), url)
+        end)
+
+        Map.merge(cached, fetched)
+      end
+    else
+      fetch_image_urls_from_db(record_type, unique_ids)
+    end
+  end
+
+  def get_image_urls_for_records(_record_type, _record_ids), do: %{}
+
+  @doc """
+  Invalidates the cached image URL for a given record.
+  """
+  def invalidate_image_cache(record_type, record_id)
+      when is_binary(record_type) and is_binary(record_id) do
+    if image_cache_enabled?() do
+      Cachex.del(@image_cache, image_cache_key(record_type, record_id))
+    end
+
+    :ok
+  end
+
+  def invalidate_image_cache(_record_type, _record_id), do: :ok
+
+  defp fetch_image_urls_from_db(record_type, record_ids) do
     query =
       from a in Attachment,
         join: b in Blob,
         on: a.blob_id == b.id,
         where: a.record_type == ^record_type and a.record_id in ^record_ids and a.name == "image",
+        order_by: [asc: a.created_at],
         select: {a.record_id, b}
 
     results = Repo.all(query)
 
-    # Build map with URLs for records that have images
+    # Ordering asc ensures newer attachments overwrite older ones in Map.new/1
     url_map =
       results
       |> Enum.map(fn {record_id, blob} -> {record_id, build_image_url_from_blob(blob)} end)
       |> Map.new()
 
-    # Include nil for records without images
-    record_ids
-    |> Enum.map(fn id -> {id, Map.get(url_map, id)} end)
-    |> Map.new()
+    Map.new(record_ids, fn id -> {id, Map.get(url_map, id)} end)
   end
 
-  def get_image_urls_for_records(_record_type, _record_ids), do: %{}
+  defp image_cache_key(record_type, record_id),
+    do: {:active_storage_image, record_type, record_id}
+
+  defp put_cached_image_url(cache_key, nil) do
+    Cachex.put(@image_cache, cache_key, @no_image_sentinel, ttl: @image_cache_ttl)
+  end
+
+  defp put_cached_image_url(cache_key, url) when is_binary(url) do
+    Cachex.put(@image_cache, cache_key, url, ttl: @image_cache_ttl)
+  end
+
+  defp image_cache_enabled? do
+    Application.get_env(:shot_elixir, :image_cache_enabled, true) and
+      Process.whereis(@image_cache) != nil
+  end
 
   # Builds an ImageKit URL from a Rails ActiveStorage blob.
   # Follows the same logic as Rails WithImagekit concern.
@@ -242,6 +326,8 @@ defmodule ShotElixir.ActiveStorage do
     |> Repo.transaction()
     |> case do
       {:ok, %{attachment: attachment}} ->
+        invalidate_image_cache(record_type, record_id)
+
         # Broadcast to media library if campaign context exists
         if campaign_id do
           Logger.info("📸 MEDIA: Broadcasting image reload for campaign #{campaign_id}")
@@ -335,8 +421,12 @@ defmodule ShotElixir.ActiveStorage do
         |> Multi.delete(:blob, attachment.blob)
         |> Repo.transaction()
         |> case do
-          {:ok, _} -> {:ok, :deleted}
-          {:error, _, changeset, _} -> {:error, changeset}
+          {:ok, _} ->
+            invalidate_image_cache(record_type, record_id)
+            {:ok, :deleted}
+
+          {:error, _, changeset, _} ->
+            {:error, changeset}
         end
     end
   end

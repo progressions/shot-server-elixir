@@ -1,6 +1,7 @@
 defmodule ShotElixir.Guardian do
   use Guardian, otp_app: :shot_elixir
 
+  require Logger
   alias ShotElixir.Accounts
 
   def subject_for_token(user, _claims) do
@@ -15,7 +16,7 @@ defmodule ShotElixir.Guardian do
 
     case Accounts.get_user_by_email(email) do
       nil ->
-        IO.puts("User not found for email: #{email}")
+        Logger.debug("Guardian: user not found for email #{inspect(email)}")
         {:error, :user_not_found}
 
       user ->
@@ -26,7 +27,7 @@ defmodule ShotElixir.Guardian do
 
   # Handle Elixir-generated tokens with sub field
   def resource_from_claims(%{"sub" => id, "jti" => jti}) do
-    case Accounts.get_user(id) do
+    case Accounts.get_user_basic(id) do
       nil ->
         {:error, :user_not_found}
 

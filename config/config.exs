@@ -14,9 +14,6 @@ config :shot_elixir,
 # Configure Phoenix.Template to use HEEx engine for .heex templates
 config :phoenix, :template_engines, heex: Phoenix.LiveView.HTMLEngine
 
-# Configure Phoenix.Template to use HEEx engine for .heex templates
-config :phoenix, :template_engines, heex: Phoenix.LiveView.HTMLEngine
-
 # Configure Ecto for UUID primary keys and Rails compatibility
 # Use separate migration table to avoid conflicts with Rails schema_migrations
 config :shot_elixir, ShotElixir.Repo,
@@ -66,15 +63,6 @@ config :shot_elixir, :image_download, allowed_hosts: [~r/\.imagekit\.io$/]
 config :waffle,
   storage: Waffle.Storage.Local
 
-# Cachex configuration for image URL caching
-config :shot_elixir, :cachex,
-  caches: [
-    image_cache: [
-      limit: 10_000,
-      ttl: :timer.hours(1)
-    ]
-  ]
-
 # Email configuration
 config :shot_elixir, ShotElixir.Mailer, adapter: Swoosh.Adapters.Local
 
@@ -103,6 +91,8 @@ config :shot_elixir, Oban,
        {"0 * * * *", ShotElixir.Workers.WebauthnChallengeCleanupWorker},
        # Clean up expired CLI authorization codes every hour
        {"0 * * * *", ShotElixir.Workers.CliAuthCodeCleanupWorker},
+       # Prune expired ETS rate limit entries every hour
+       {"0 * * * *", ShotElixir.Workers.RateLimitCleanupWorker},
        # Sync characters FROM Notion every 6 hours (at midnight, 6am, noon, 6pm)
        {"0 */6 * * *", ShotElixir.Workers.SyncCharactersFromNotionWorker},
        # Clean up orphaned images every 6 hours

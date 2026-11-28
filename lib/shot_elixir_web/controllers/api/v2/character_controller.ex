@@ -446,7 +446,7 @@ defmodule ShotElixirWeb.Api.V2.CharacterController do
         {:error, :not_found}
 
       character ->
-        case Campaigns.get_campaign(character.campaign_id) do
+        case Campaigns.get_campaign_basic(character.campaign_id) do
           nil ->
             {:error, :not_found}
 
@@ -461,7 +461,6 @@ defmodule ShotElixirWeb.Api.V2.CharacterController do
 
   defp authorize_campaign_access(campaign, user) do
     campaign.user_id == user.id || user.admin ||
-      (user.gamemaster && Campaigns.is_member?(campaign.id, user.id)) ||
       Campaigns.is_member?(campaign.id, user.id)
   end
 
@@ -530,7 +529,7 @@ defmodule ShotElixirWeb.Api.V2.CharacterController do
       |> json(%{error: "No current campaign set"})
     else
       # Get campaign and OAuth token
-      campaign = Campaigns.get_campaign(campaign_id)
+      campaign = Campaigns.get_campaign_basic(campaign_id)
       token = ShotElixir.Services.NotionService.get_token(campaign)
 
       unless token do
@@ -648,7 +647,7 @@ defmodule ShotElixirWeb.Api.V2.CharacterController do
       # Handle PDF upload
       case params["pdf_file"] do
         %Plug.Upload{} = upload ->
-          campaign = ShotElixir.Campaigns.get_campaign(campaign_id)
+          campaign = ShotElixir.Campaigns.get_campaign_basic(campaign_id)
 
           case ShotElixir.Services.PdfService.pdf_to_character(upload, campaign, current_user) do
             {:ok, character_attrs, weapons, schticks} ->
@@ -783,8 +782,8 @@ defmodule ShotElixirWeb.Api.V2.CharacterController do
     # Use preloaded campaign to avoid extra query, fall back to fetch if not preloaded
     campaign =
       case character.campaign do
-        %Ecto.Association.NotLoaded{} -> Campaigns.get_campaign(character.campaign_id)
-        nil -> Campaigns.get_campaign(character.campaign_id)
+        %Ecto.Association.NotLoaded{} -> Campaigns.get_campaign_basic(character.campaign_id)
+        nil -> Campaigns.get_campaign_basic(character.campaign_id)
         campaign -> campaign
       end
 

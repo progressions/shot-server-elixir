@@ -310,6 +310,16 @@ defmodule ShotElixir.Accounts do
     end
   end
 
+  @doc """
+  Lightweight user lookup without preloading image_positions or ActiveStorage image URLs.
+  Intended for authentication pipelines (Guardian, WebSocket connect) where only user fields
+  and credentials/campaign context are needed.
+  """
+  def get_user_basic(id) do
+    id = Slug.extract_uuid(id)
+    Repo.get(User, id)
+  end
+
   def get_user_by_email(email) when is_binary(email) do
     Repo.get_by(User, email: email)
   end

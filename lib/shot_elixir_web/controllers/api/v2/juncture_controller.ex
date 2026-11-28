@@ -20,7 +20,7 @@ defmodule ShotElixirWeb.Api.V2.JunctureController do
 
     if current_user.current_campaign_id do
       # Verify user has access to campaign
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:not_found)
@@ -61,7 +61,7 @@ defmodule ShotElixirWeb.Api.V2.JunctureController do
 
       juncture ->
         # Check campaign access
-        case Campaigns.get_campaign(juncture.campaign_id) do
+        case Campaigns.get_campaign_basic(juncture.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -116,7 +116,7 @@ defmodule ShotElixirWeb.Api.V2.JunctureController do
       juncture_params = Map.put(parsed_params, "campaign_id", current_user.current_campaign_id)
 
       # Verify campaign access
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:unprocessable_entity)
@@ -187,7 +187,7 @@ defmodule ShotElixirWeb.Api.V2.JunctureController do
 
       juncture ->
         # Check campaign access
-        case Campaigns.get_campaign(juncture.campaign_id) do
+        case Campaigns.get_campaign_basic(juncture.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -295,7 +295,7 @@ defmodule ShotElixirWeb.Api.V2.JunctureController do
 
       juncture ->
         # Check campaign access
-        case Campaigns.get_campaign(juncture.campaign_id) do
+        case Campaigns.get_campaign_basic(juncture.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -333,7 +333,7 @@ defmodule ShotElixirWeb.Api.V2.JunctureController do
 
       juncture ->
         # Check campaign access
-        case Campaigns.get_campaign(juncture.campaign_id) do
+        case Campaigns.get_campaign_basic(juncture.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -373,7 +373,7 @@ defmodule ShotElixirWeb.Api.V2.JunctureController do
         |> json(%{error: "Juncture not found"})
 
       juncture ->
-        case Campaigns.get_campaign(juncture.campaign_id) do
+        case Campaigns.get_campaign_basic(juncture.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -428,7 +428,7 @@ defmodule ShotElixirWeb.Api.V2.JunctureController do
         |> json(%{error: "Juncture not found"})
 
       juncture ->
-        case Campaigns.get_campaign(juncture.campaign_id) do
+        case Campaigns.get_campaign_basic(juncture.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -461,7 +461,7 @@ defmodule ShotElixirWeb.Api.V2.JunctureController do
         {:error, :not_found}
 
       juncture ->
-        case Campaigns.get_campaign(juncture.campaign_id) do
+        case Campaigns.get_campaign_basic(juncture.campaign_id) do
           nil ->
             {:error, :not_found}
 
@@ -482,7 +482,6 @@ defmodule ShotElixirWeb.Api.V2.JunctureController do
   # Private helper functions
   defp authorize_campaign_access(campaign, user) do
     campaign.user_id == user.id || user.admin ||
-      (user.gamemaster && Campaigns.is_member?(campaign.id, user.id)) ||
       Campaigns.is_member?(campaign.id, user.id)
   end
 

@@ -17,7 +17,7 @@ defmodule ShotElixirWeb.Api.V2.ShotController do
     with %Shot{} = shot <- Fights.get_shot(id),
          %{} = fight <- Fights.get_fight(fight_id),
          :ok <- validate_shot_belongs_to_fight(shot, fight),
-         %{} = campaign <- Campaigns.get_campaign(fight.campaign_id),
+         %{} = campaign <- Campaigns.get_campaign_basic(fight.campaign_id),
          :ok <- authorize_fight_edit(fight, current_user) do
       # Handle driver linkage if updating a vehicle shot
       if shot.vehicle_id && Map.has_key?(shot_params, "driver_id") do
@@ -75,7 +75,7 @@ defmodule ShotElixirWeb.Api.V2.ShotController do
     with %Shot{} = shot <- Fights.get_shot(id),
          %{} = fight <- Fights.get_fight(fight_id),
          :ok <- validate_shot_belongs_to_fight(shot, fight),
-         %{} = _campaign <- Campaigns.get_campaign(fight.campaign_id),
+         %{} = _campaign <- Campaigns.get_campaign_basic(fight.campaign_id),
          :ok <- authorize_fight_edit(fight, current_user),
          {:ok, _shot} <- Fights.delete_shot(shot) do
       Notifications.maybe_notify_discord(fight)
@@ -119,7 +119,7 @@ defmodule ShotElixirWeb.Api.V2.ShotController do
     with %Shot{} = shot <- Fights.get_shot(id),
          %{} = fight <- Fights.get_fight(fight_id),
          :ok <- validate_shot_belongs_to_fight(shot, fight),
-         %{} = _campaign <- Campaigns.get_campaign(fight.campaign_id),
+         %{} = _campaign <- Campaigns.get_campaign_basic(fight.campaign_id),
          :ok <- authorize_fight_edit(fight, current_user) do
       # Validate this is a vehicle shot
       if !shot.vehicle_id do
@@ -187,7 +187,7 @@ defmodule ShotElixirWeb.Api.V2.ShotController do
     with %Shot{} = shot <- Fights.get_shot(id),
          %{} = fight <- Fights.get_fight(fight_id),
          :ok <- validate_shot_belongs_to_fight(shot, fight),
-         %{} = _campaign <- Campaigns.get_campaign(fight.campaign_id),
+         %{} = _campaign <- Campaigns.get_campaign_basic(fight.campaign_id),
          :ok <- authorize_fight_edit(fight, current_user) do
       # Validate this is a vehicle shot
       if !shot.vehicle_id do
@@ -231,7 +231,7 @@ defmodule ShotElixirWeb.Api.V2.ShotController do
 
     with %Shot{} = shot <- Fights.get_shot(id),
          %{} = fight <- Fights.get_fight(shot.fight_id),
-         %{} = campaign <- Campaigns.get_campaign(fight.campaign_id),
+         %{} = campaign <- Campaigns.get_campaign_basic(fight.campaign_id),
          :ok <- authorize_campaign_member(campaign, current_user) do
       case Fights.set_shot_location(shot, location_name) do
         {:ok, updated_shot, created} ->
@@ -282,7 +282,7 @@ defmodule ShotElixirWeb.Api.V2.ShotController do
   end
 
   defp authorize_fight_edit(fight, user) do
-    campaign = Campaigns.get_campaign(fight.campaign_id)
+    campaign = Campaigns.get_campaign_basic(fight.campaign_id)
 
     # For cross-campaign security, return :not_found for non-members, :forbidden for members
     cond do

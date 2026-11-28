@@ -14,7 +14,7 @@ defmodule ShotElixirWeb.Api.V2.AiImageController do
 
     if current_user.current_campaign_id do
       # Verify user has access to campaign
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:not_found)
@@ -134,7 +134,7 @@ defmodule ShotElixirWeb.Api.V2.AiImageController do
 
     if current_user.current_campaign_id do
       # Verify user has access to campaign
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:not_found)
@@ -303,7 +303,6 @@ defmodule ShotElixirWeb.Api.V2.AiImageController do
   # Private helper functions
   defp authorize_campaign_access(campaign, user) do
     campaign.user_id == user.id || user.admin ||
-      (user.gamemaster && Campaigns.is_member?(campaign.id, user.id)) ||
       Campaigns.is_member?(campaign.id, user.id)
   end
 

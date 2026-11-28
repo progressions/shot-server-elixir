@@ -525,7 +525,7 @@ defmodule ShotElixirWeb.Api.V2.SchticksController do
   # Helper function to get current campaign
   defp get_current_campaign(user) do
     if user.current_campaign_id do
-      Campaigns.get_campaign(user.current_campaign_id)
+      Campaigns.get_campaign_basic(user.current_campaign_id)
     else
       nil
     end

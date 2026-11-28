@@ -19,7 +19,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
     current_user = Guardian.Plug.current_resource(conn)
 
     if current_user.current_campaign_id do
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:not_found)
@@ -72,7 +72,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
         |> json(%{error: "Adventure not found"})
 
       adventure ->
-        case Campaigns.get_campaign(adventure.campaign_id) do
+        case Campaigns.get_campaign_basic(adventure.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -147,7 +147,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
           |> Map.put("campaign_id", current_user.current_campaign_id)
           |> Map.put("user_id", current_user.id)
 
-        case Campaigns.get_campaign(current_user.current_campaign_id) do
+        case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -191,7 +191,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
         |> json(%{error: "Adventure not found"})
 
       adventure ->
-        case Campaigns.get_campaign(adventure.campaign_id) do
+        case Campaigns.get_campaign_basic(adventure.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -261,7 +261,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
         |> json(%{error: "Adventure not found"})
 
       adventure ->
-        case Campaigns.get_campaign(adventure.campaign_id) do
+        case Campaigns.get_campaign_basic(adventure.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -298,7 +298,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
         |> json(%{error: "Adventure not found"})
 
       adventure ->
-        case Campaigns.get_campaign(adventure.campaign_id) do
+        case Campaigns.get_campaign_basic(adventure.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -336,7 +336,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
     with {:ok, campaign_id} <- ensure_campaign(current_user),
          %{} = adventure <- Adventures.get_adventure(id),
          true <- adventure.campaign_id == campaign_id,
-         campaign <- Campaigns.get_campaign(campaign_id),
+         campaign <- Campaigns.get_campaign_basic(campaign_id),
          true <- authorize_campaign_modification(campaign, current_user),
          {:ok, new_adventure} <- Adventures.duplicate_adventure(adventure) do
       conn
@@ -378,7 +378,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
         |> json(%{error: "Adventure not found"})
 
       adventure ->
-        case Campaigns.get_campaign(adventure.campaign_id) do
+        case Campaigns.get_campaign_basic(adventure.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -418,7 +418,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
         |> json(%{error: "Adventure not found"})
 
       adventure ->
-        case Campaigns.get_campaign(adventure.campaign_id) do
+        case Campaigns.get_campaign_basic(adventure.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -462,7 +462,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
         |> json(%{error: "Adventure not found"})
 
       adventure ->
-        case Campaigns.get_campaign(adventure.campaign_id) do
+        case Campaigns.get_campaign_basic(adventure.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -502,7 +502,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
         |> json(%{error: "Adventure not found"})
 
       adventure ->
-        case Campaigns.get_campaign(adventure.campaign_id) do
+        case Campaigns.get_campaign_basic(adventure.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -546,7 +546,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
         |> json(%{error: "Adventure not found"})
 
       adventure ->
-        case Campaigns.get_campaign(adventure.campaign_id) do
+        case Campaigns.get_campaign_basic(adventure.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -586,7 +586,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
         |> json(%{error: "Adventure not found"})
 
       adventure ->
-        case Campaigns.get_campaign(adventure.campaign_id) do
+        case Campaigns.get_campaign_basic(adventure.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -630,7 +630,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
         |> json(%{error: "Adventure not found"})
 
       adventure ->
-        case Campaigns.get_campaign(adventure.campaign_id) do
+        case Campaigns.get_campaign_basic(adventure.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -685,7 +685,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
         |> json(%{error: "Adventure not found"})
 
       adventure ->
-        case Campaigns.get_campaign(adventure.campaign_id) do
+        case Campaigns.get_campaign_basic(adventure.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -718,7 +718,7 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
         {:error, :not_found}
 
       adventure ->
-        case Campaigns.get_campaign(adventure.campaign_id) do
+        case Campaigns.get_campaign_basic(adventure.campaign_id) do
           nil ->
             {:error, :not_found}
 
@@ -766,7 +766,6 @@ defmodule ShotElixirWeb.Api.V2.AdventureController do
   defp authorize_campaign_access(campaign, user) do
     campaign.user_id == user.id ||
       user.admin ||
-      (user.gamemaster && Campaigns.is_member?(campaign.id, user.id)) ||
       Campaigns.is_member?(campaign.id, user.id)
   end
 

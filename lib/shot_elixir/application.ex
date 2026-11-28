@@ -4,6 +4,7 @@ defmodule ShotElixir.Application do
   @moduledoc false
 
   use Application
+  import Cachex.Spec
 
   @impl true
   def start(_type, _args) do
@@ -22,8 +23,11 @@ defmodule ShotElixir.Application do
         {Phoenix.PubSub, name: ShotElixir.PubSub},
         # Phoenix Presence for tracking users in channels
         ShotElixirWeb.Presence,
-        # Cachex for image URL caching
-        {Cachex, name: :image_cache},
+        # Cachex for image URL caching (10k entry LRW cap, 1h default TTL)
+        {Cachex,
+         name: :image_cache,
+         limit: limit(size: 10_000, policy: Cachex.Policy.LRW, reclaim: 0.1),
+         expiration: expiration(default: :timer.hours(1))},
         # Finch HTTP client for Swoosh email delivery
         {Finch, name: Swoosh.Finch},
         # Solo play supervisor (Registry + DynamicSupervisor)

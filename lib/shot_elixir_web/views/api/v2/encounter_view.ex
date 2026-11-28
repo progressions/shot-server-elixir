@@ -18,6 +18,8 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
   end
 
   defp render_encounter(fight) do
+    ctx = build_encounter_context(fight)
+
     %{
       id: fight.id,
       entity_class: "Fight",
@@ -30,10 +32,10 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
       character_ids: get_character_ids(fight),
       vehicle_ids: get_vehicle_ids(fight),
       action_id: fight.action_id,
-      shots: render_shots(fight),
+      shots: render_shots(fight, ctx),
       effects: render_fight_effects(fight),
-      character_effects: get_character_effects_map(fight),
-      vehicle_effects: get_vehicle_effects_map(fight),
+      character_effects: get_character_effects_map(fight, ctx),
+      vehicle_effects: get_vehicle_effects_map(fight, ctx),
       # Solo play fields
       solo_mode: fight.solo_mode,
       solo_player_character_ids: fight.solo_player_character_ids || [],
@@ -41,7 +43,100 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
     }
   end
 
-  defp render_shots(fight) do
+  # Pre-index shots, effects, chase relationships, and batch-load image URLs once per render
+  # to avoid O(S^2) scans and per-character/per-vehicle ActiveStorage N+1 queries.
+  defp build_encounter_context(fight) do
+    shots =
+      case Map.get(fight, :shots) do
+        list when is_list(list) -> list
+        _ -> []
+      end
+
+    shots_by_id = Map.new(shots, &{&1.id, &1})
+
+    driven_vehicle_shot_ids =
+      shots
+      |> Enum.reduce(MapSet.new(), fn shot, acc ->
+        if shot.character_id && shot.driving_id do
+          MapSet.put(acc, shot.driving_id)
+        else
+          acc
+        end
+      end)
+
+    effects_by_shot_id = Map.new(shots, fn shot -> {shot.id, render_effects(shot)} end)
+
+    # Batch-load image URLs for all characters and vehicles needing them
+    character_ids_needing_images =
+      shots
+      |> Enum.reduce([], fn shot, acc ->
+        case Map.get(shot, :character) do
+          %{id: id} = character when is_binary(id) ->
+            if is_nil(Map.get(character, :image_url)), do: [id | acc], else: acc
+
+          _ ->
+            acc
+        end
+      end)
+      |> Enum.uniq()
+
+    vehicle_ids_needing_images =
+      shots
+      |> Enum.reduce([], fn shot, acc ->
+        case Map.get(shot, :vehicle) do
+          %{id: id} = vehicle when is_binary(id) ->
+            if is_nil(Map.get(vehicle, :image_url)), do: [id | acc], else: acc
+
+          _ ->
+            acc
+        end
+      end)
+      |> Enum.uniq()
+
+    character_image_urls =
+      ShotElixir.ActiveStorage.get_image_urls_for_records(
+        "Character",
+        character_ids_needing_images
+      )
+
+    vehicle_image_urls =
+      ShotElixir.ActiveStorage.get_image_urls_for_records("Vehicle", vehicle_ids_needing_images)
+
+    chase_by_vehicle_id =
+      case Map.get(fight, :chase_relationships) do
+        list when is_list(list) ->
+          Enum.reduce(list, %{}, fn cr, acc ->
+            if cr.active do
+              acc
+              |> Map.update(cr.pursuer_id, [cr], &[cr | &1])
+              |> then(fn m ->
+                if cr.evader_id != cr.pursuer_id do
+                  Map.update(m, cr.evader_id, [cr], &[cr | &1])
+                else
+                  m
+                end
+              end)
+            else
+              acc
+            end
+          end)
+          |> Map.new(fn {id, crs} -> {id, Enum.reverse(crs)} end)
+
+        _ ->
+          %{}
+      end
+
+    %{
+      shots_by_id: shots_by_id,
+      driven_vehicle_shot_ids: driven_vehicle_shot_ids,
+      effects_by_shot_id: effects_by_shot_id,
+      character_image_urls: character_image_urls,
+      vehicle_image_urls: vehicle_image_urls,
+      chase_by_vehicle_id: chase_by_vehicle_id
+    }
+  end
+
+  defp render_shots(fight, ctx) do
     # Group shots by shot number and render characters/vehicles
     fight.shots
     |> Enum.group_by(& &1.shot)
@@ -54,22 +149,14 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
       # Render characters for this shot
       characters =
         character_shots
-        |> Enum.map(&render_encounter_character(&1, fight))
+        |> Enum.map(&render_encounter_character(&1, ctx))
         |> Enum.sort_by(&character_sort_key/1)
-
-      # Get all vehicle shot IDs that are being driven by characters
-      driven_vehicle_shot_ids =
-        fight.shots
-        |> Enum.filter(& &1.character_id)
-        |> Enum.map(& &1.driving_id)
-        |> Enum.reject(&is_nil/1)
-        |> MapSet.new()
 
       # Render vehicles for this shot (exclude vehicles being driven - they appear with the driver)
       vehicles =
         vehicle_shots
-        |> Enum.filter(fn shot -> not MapSet.member?(driven_vehicle_shot_ids, shot.id) end)
-        |> Enum.map(&render_encounter_vehicle(&1, fight))
+        |> Enum.reject(fn shot -> MapSet.member?(ctx.driven_vehicle_shot_ids, shot.id) end)
+        |> Enum.map(&render_encounter_vehicle(&1, ctx))
 
       %{
         shot: shot_number,
@@ -138,7 +225,7 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
   end
 
   # Build a map of character_id => [effects] for the top-level encounter response
-  defp get_character_effects_map(fight) do
+  defp get_character_effects_map(fight, ctx) do
     case Map.get(fight, :shots) do
       %Ecto.Association.NotLoaded{} ->
         %{}
@@ -150,9 +237,9 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
         shots
         |> Enum.filter(& &1.character_id)
         |> Enum.reduce(%{}, fn shot, acc ->
-          effects = render_effects(shot)
+          effects = Map.get(ctx.effects_by_shot_id, shot.id, [])
 
-          if Enum.empty?(effects) do
+          if effects == [] do
             acc
           else
             # Use Map.update to concatenate effects from multiple shots
@@ -163,7 +250,7 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
   end
 
   # Build a map of vehicle_id => [effects] for the top-level encounter response
-  defp get_vehicle_effects_map(fight) do
+  defp get_vehicle_effects_map(fight, ctx) do
     case Map.get(fight, :shots) do
       %Ecto.Association.NotLoaded{} ->
         %{}
@@ -175,9 +262,9 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
         shots
         |> Enum.filter(& &1.vehicle_id)
         |> Enum.reduce(%{}, fn shot, acc ->
-          effects = render_effects(shot)
+          effects = Map.get(ctx.effects_by_shot_id, shot.id, [])
 
-          if Enum.empty?(effects) do
+          if effects == [] do
             acc
           else
             # Use Map.update to concatenate effects from multiple shots
@@ -227,7 +314,7 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
 
   defp translate_errors(errors), do: errors
 
-  defp render_encounter_character(shot, fight) do
+  defp render_encounter_character(shot, ctx) do
     character = shot.character
 
     # Handle case where character association might not be loaded
@@ -268,8 +355,12 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
             _ -> %{}
           end
 
-        # Find the driving vehicle if character has a driving_id
-        driving_vehicle = get_driving_vehicle(shot.driving_id, fight)
+        # Find the driving vehicle if character has a driving_id (O(1) map lookup)
+        driving_vehicle = get_driving_vehicle(shot.driving_id, ctx)
+
+        image_url =
+          Map.get(character, :image_url) ||
+            Map.get(ctx.character_image_urls, character.id)
 
         %{
           id: character.id,
@@ -287,12 +378,12 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
           driving_id: shot.driving_id,
           driving: driving_vehicle,
           status: character.status,
-          image_url: get_image_url(character),
+          image_url: image_url,
           faction: render_faction_if_loaded(character),
           weapon_ids: get_weapon_ids(character),
           equipped_weapon_id: character.equipped_weapon_id,
           schtick_ids: get_schtick_ids(character),
-          effects: render_effects(shot),
+          effects: Map.get(ctx.effects_by_shot_id, shot.id, []),
           user_id: character.user_id,
           user: render_user_if_loaded(character)
         }
@@ -308,47 +399,41 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
   end
 
   # Find the vehicle that the character is driving based on driving_id (which is a shot_id)
-  defp get_driving_vehicle(nil, _fight), do: nil
+  defp get_driving_vehicle(nil, _ctx), do: nil
 
-  defp get_driving_vehicle(driving_id, fight) do
-    # driving_id is the shot_id of the vehicle shot
-    vehicle_shot =
-      fight.shots
-      |> Enum.find(fn s -> s.id == driving_id && s.vehicle_id end)
-
-    case vehicle_shot do
-      nil ->
-        nil
-
-      shot ->
-        vehicle = shot.vehicle
-
-        # Handle case where vehicle association might not be loaded
-        case vehicle do
+  defp get_driving_vehicle(driving_id, ctx) do
+    case Map.get(ctx.shots_by_id, driving_id) do
+      %{vehicle_id: vehicle_id} = shot when not is_nil(vehicle_id) ->
+        case shot.vehicle do
           %Ecto.Association.NotLoaded{} -> nil
           nil -> nil
-          vehicle -> build_vehicle_map(vehicle, shot, fight)
+          vehicle -> build_vehicle_map(vehicle, shot, ctx)
         end
+
+      _ ->
+        nil
     end
   end
 
-  defp render_encounter_vehicle(shot, fight) do
+  defp render_encounter_vehicle(shot, ctx) do
     case shot.vehicle do
       %Ecto.Association.NotLoaded{} -> nil
       nil -> nil
-      vehicle -> build_vehicle_map(vehicle, shot, fight)
+      vehicle -> build_vehicle_map(vehicle, shot, ctx)
     end
   end
 
-  defp get_vehicle_driver(shot, fight) do
+  defp get_vehicle_driver(shot, ctx) do
     case shot.driver_id do
       nil ->
         nil
 
       driver_shot_id ->
         driver_shot =
-          fight.shots
-          |> Enum.find(fn s -> s.id == driver_shot_id && s.character_id end)
+          case Map.get(ctx.shots_by_id, driver_shot_id) do
+            %{character_id: char_id} = s when not is_nil(char_id) -> s
+            _ -> nil
+          end
 
         case driver_shot && driver_shot.character do
           %Ecto.Association.NotLoaded{} ->
@@ -369,7 +454,11 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
   end
 
   # Shared helper to build vehicle map structure
-  defp build_vehicle_map(vehicle, shot, fight) do
+  defp build_vehicle_map(vehicle, shot, ctx) do
+    image_url =
+      Map.get(vehicle, :image_url) ||
+        Map.get(ctx.vehicle_image_urls, vehicle.id)
+
     %{
       id: vehicle.id,
       name: vehicle.name,
@@ -379,11 +468,11 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
       current_shot: shot.shot,
       location: get_location_name(shot),
       driver_id: shot.driver_id,
-      driver: get_vehicle_driver(shot, fight),
+      driver: get_vehicle_driver(shot, ctx),
       was_rammed_or_damaged: shot.was_rammed_or_damaged,
-      image_url: get_image_url(vehicle),
-      chase_relationships: get_chase_relationships_for_vehicle(fight, vehicle.id),
-      effects: render_effects(shot)
+      image_url: image_url,
+      chase_relationships: get_chase_relationships_for_vehicle(ctx, vehicle.id),
+      effects: Map.get(ctx.effects_by_shot_id, shot.id, [])
     }
   end
 
@@ -475,31 +564,18 @@ defmodule ShotElixirWeb.Api.V2.EncounterView do
   defp sort_shots_desc_nulls_last(_, nil), do: true
   defp sort_shots_desc_nulls_last(a, b), do: a >= b
 
-  defp get_chase_relationships_for_vehicle(fight, vehicle_id) do
-    # Filter preloaded chase relationships for this fight and vehicle
-    # Matches Rails: chase_relationships.select { |cr| cr.pursuer_id == vehicle_id || cr.evader_id == vehicle_id }
-    case Map.get(fight, :chase_relationships) do
-      %Ecto.Association.NotLoaded{} ->
-        []
-
-      nil ->
-        []
-
-      chase_relationships ->
-        chase_relationships
-        |> Enum.filter(fn cr ->
-          cr.active && (cr.pursuer_id == vehicle_id || cr.evader_id == vehicle_id)
-        end)
-        |> Enum.map(fn cr ->
-          %{
-            id: cr.id,
-            position: cr.position,
-            pursuer_id: cr.pursuer_id,
-            evader_id: cr.evader_id,
-            is_pursuer: cr.pursuer_id == vehicle_id
-          }
-        end)
-    end
+  defp get_chase_relationships_for_vehicle(ctx, vehicle_id) do
+    ctx.chase_by_vehicle_id
+    |> Map.get(vehicle_id, [])
+    |> Enum.map(fn cr ->
+      %{
+        id: cr.id,
+        position: cr.position,
+        pursuer_id: cr.pursuer_id,
+        evader_id: cr.evader_id,
+        is_pursuer: cr.pursuer_id == vehicle_id
+      }
+    end)
   end
 
   # Helper to safely convert action values to integers

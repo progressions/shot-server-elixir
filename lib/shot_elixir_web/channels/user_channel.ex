@@ -13,8 +13,7 @@ defmodule ShotElixirWeb.UserChannel do
   @impl true
   def join("user:" <> user_id, _payload, socket) do
     if socket.assigns.user_id == user_id do
-      # Subscribe to PubSub for this user's broadcasts
-      Phoenix.PubSub.subscribe(ShotElixir.PubSub, "user:#{user_id}")
+      # Phoenix Channels automatically subscribes this channel process to "user:#{user_id}"
       {:ok, socket}
     else
       {:error, %{reason: "Not authorized"}}
@@ -29,8 +28,7 @@ defmodule ShotElixirWeb.UserChannel do
   # Handle user broadcasts from PubSub (e.g., seeding status updates)
   @impl true
   def handle_info({:user_broadcast, payload}, socket) do
-    Logger.info("📨 UserChannel: Pushing message to client")
-    Logger.info("Payload: #{inspect(payload)}")
+    Logger.debug(fn -> "📨 UserChannel: Pushing message payload=#{inspect(payload)}" end)
 
     # Push to client - using "message" event for compatibility
     push(socket, "message", payload)

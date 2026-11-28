@@ -19,7 +19,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
 
     if current_user.current_campaign_id do
       # Verify user has access to campaign
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:not_found)
@@ -73,7 +73,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
 
       party ->
         # Check campaign access
-        case Campaigns.get_campaign(party.campaign_id) do
+        case Campaigns.get_campaign_basic(party.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -134,7 +134,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
       party_params = Map.put(parsed_params, "campaign_id", current_user.current_campaign_id)
 
       # Verify campaign access
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:unprocessable_entity)
@@ -210,7 +210,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
 
       party ->
         # Check campaign access
-        case Campaigns.get_campaign(party.campaign_id) do
+        case Campaigns.get_campaign_basic(party.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -325,7 +325,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
 
       party ->
         # Check campaign access
-        case Campaigns.get_campaign(party.campaign_id) do
+        case Campaigns.get_campaign_basic(party.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -363,7 +363,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
 
       party ->
         # Check campaign access
-        case Campaigns.get_campaign(party.campaign_id) do
+        case Campaigns.get_campaign_basic(party.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -401,7 +401,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with %{} = party <- Parties.get_party(party_id),
-         %{} = campaign <- Campaigns.get_campaign(party.campaign_id),
+         %{} = campaign <- Campaigns.get_campaign_basic(party.campaign_id),
          :ok <- authorize_campaign_modification(campaign, current_user),
          %{} = fight <- ShotElixir.Fights.get_fight(fight_id),
          :ok <- validate_same_campaign(party.campaign_id, fight.campaign_id) do
@@ -446,7 +446,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
 
       party ->
         # Check campaign access
-        case Campaigns.get_campaign(party.campaign_id) do
+        case Campaigns.get_campaign_basic(party.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -489,7 +489,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
     with {:ok, campaign_id} <- ensure_campaign(current_user),
          %{} = party <- Parties.get_party(id),
          true <- party.campaign_id == campaign_id,
-         campaign <- Campaigns.get_campaign(campaign_id),
+         campaign <- Campaigns.get_campaign_basic(campaign_id),
          true <- authorize_campaign_modification(campaign, current_user),
          {:ok, new_party} <- Parties.duplicate_party(party) do
       conn
@@ -542,7 +542,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
 
       party ->
         # Check campaign access
-        case Campaigns.get_campaign(party.campaign_id) do
+        case Campaigns.get_campaign_basic(party.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -597,7 +597,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
         |> json(%{error: "Party not found"})
 
       party ->
-        case Campaigns.get_campaign(party.campaign_id) do
+        case Campaigns.get_campaign_basic(party.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -643,7 +643,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
         |> json(%{error: "Party not found"})
 
       party ->
-        case Campaigns.get_campaign(party.campaign_id) do
+        case Campaigns.get_campaign_basic(party.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -694,7 +694,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
         |> json(%{error: "Party not found"})
 
       party ->
-        case Campaigns.get_campaign(party.campaign_id) do
+        case Campaigns.get_campaign_basic(party.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -759,7 +759,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
         |> json(%{error: "Party not found"})
 
       party ->
-        case Campaigns.get_campaign(party.campaign_id) do
+        case Campaigns.get_campaign_basic(party.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -801,7 +801,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
         |> json(%{error: "Party not found"})
 
       party ->
-        case Campaigns.get_campaign(party.campaign_id) do
+        case Campaigns.get_campaign_basic(party.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -840,7 +840,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
         |> json(%{error: "Party not found"})
 
       party ->
-        case Campaigns.get_campaign(party.campaign_id) do
+        case Campaigns.get_campaign_basic(party.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -896,7 +896,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
         |> json(%{error: "Party not found"})
 
       party ->
-        case Campaigns.get_campaign(party.campaign_id) do
+        case Campaigns.get_campaign_basic(party.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -929,7 +929,7 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
         {:error, :not_found}
 
       party ->
-        case Campaigns.get_campaign(party.campaign_id) do
+        case Campaigns.get_campaign_basic(party.campaign_id) do
           nil ->
             {:error, :not_found}
 
@@ -950,7 +950,6 @@ defmodule ShotElixirWeb.Api.V2.PartyController do
   # Private helper functions
   defp authorize_campaign_access(campaign, user) do
     campaign.user_id == user.id || user.admin ||
-      (user.gamemaster && Campaigns.is_member?(campaign.id, user.id)) ||
       Campaigns.is_member?(campaign.id, user.id)
   end
 

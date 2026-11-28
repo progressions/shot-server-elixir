@@ -12,13 +12,17 @@ defmodule ShotElixir.Solo.SoloFightServer do
   """
 
   use GenServer
+  import Ecto.Query, only: [from: 2]
   require Logger
 
   alias ShotElixir.Repo
   alias ShotElixir.Fights
+  alias ShotElixir.Fights.FightEvent
   alias ShotElixir.Solo.{Behavior, Combat, SimpleBehavior}
 
   @registry ShotElixir.Solo.Registry
+  # Automatically shut down abandoned solo fight servers after 30 minutes of inactivity
+  @idle_timeout_ms :timer.minutes(30)
 
   # Client API
 
@@ -97,7 +101,8 @@ defmodule ShotElixir.Solo.SoloFightServer do
           campaign_id: fight.campaign_id,
           pc_character_ids: fight.solo_player_character_ids || [],
           behavior_module: get_behavior_module(fight.solo_behavior_type),
-          processing: false
+          processing: false,
+          idle_timer_ref: schedule_idle_timeout(nil)
         }
 
         {:ok, state}
@@ -109,11 +114,13 @@ defmodule ShotElixir.Solo.SoloFightServer do
 
   @impl true
   def handle_call(:get_state, _from, state) do
+    state = reset_idle_timeout(state)
     {:reply, {:ok, state}, state}
   end
 
   @impl true
   def handle_call({:trigger_npc_action, character_id}, _from, state) do
+    state = reset_idle_timeout(state)
     result = do_npc_action(state, character_id)
     {:reply, result, state}
   end
@@ -121,17 +128,17 @@ defmodule ShotElixir.Solo.SoloFightServer do
   @impl true
   def handle_cast(:process_next_npc_turn, %{processing: true} = state) do
     # Already processing, ignore
-    {:noreply, state}
+    {:noreply, reset_idle_timeout(state)}
   end
 
   @impl true
   def handle_cast(:process_next_npc_turn, state) do
-    state = %{state | processing: true}
+    state = %{reset_idle_timeout(state) | processing: true}
 
     case find_next_npc_to_act(state) do
-      {:ok, npc_shot} ->
+      {:ok, fight, npc_shot} ->
         Logger.info("[SoloFightServer] NPC #{npc_shot.character.name} acting")
-        do_npc_action(state, npc_shot.character_id)
+        do_npc_action_with_fight(state, fight, npc_shot)
         {:noreply, %{state | processing: false}}
 
       {:error, :no_npc_turn} ->
@@ -142,6 +149,12 @@ defmodule ShotElixir.Solo.SoloFightServer do
         Logger.error("[SoloFightServer] Error finding next NPC: #{inspect(reason)}")
         {:noreply, %{state | processing: false}}
     end
+  end
+
+  @impl true
+  def handle_info(:idle_timeout, state) do
+    Logger.info("[SoloFightServer] Stopping due to inactivity for fight #{state.fight_id}")
+    {:stop, :normal, state}
   end
 
   @impl true
@@ -157,16 +170,30 @@ defmodule ShotElixir.Solo.SoloFightServer do
 
   # Private Functions
 
+  defp reset_idle_timeout(state) do
+    %{state | idle_timer_ref: schedule_idle_timeout(state.idle_timer_ref)}
+  end
+
+  defp schedule_idle_timeout(old_ref) do
+    if is_reference(old_ref), do: Process.cancel_timer(old_ref)
+    Process.send_after(self(), :idle_timeout, @idle_timeout_ms)
+  end
+
   defp via_tuple(fight_id) do
     {:via, Registry, {@registry, fight_id}}
   end
 
   defp load_fight(fight_id) do
+    recent_events_query =
+      from fe in FightEvent,
+        order_by: [desc: fe.created_at],
+        limit: 10
+
     fight =
       Fights.get_fight!(fight_id)
       |> Repo.preload([
         :campaign,
-        :fight_events,
+        fight_events: recent_events_query,
         shots: [:character, :vehicle]
       ])
 
@@ -196,7 +223,7 @@ defmodule ShotElixir.Solo.SoloFightServer do
           |> List.first()
 
         if npc_shot do
-          {:ok, npc_shot}
+          {:ok, fight, npc_shot}
         else
           {:error, :no_npc_turn}
         end
@@ -208,13 +235,23 @@ defmodule ShotElixir.Solo.SoloFightServer do
 
   defp do_npc_action(state, character_id) do
     with {:ok, fight} <- load_fight(state.fight_id),
-         {:ok, acting_shot} <- find_shot_by_character(fight, character_id),
-         context <- Behavior.build_context(fight, acting_shot, state.pc_character_ids),
-         {:ok, action_result} <- state.behavior_module.determine_action(context) do
-      # Apply the action result
-      apply_action_result(fight, acting_shot, action_result)
-      {:ok, action_result}
+         {:ok, acting_shot} <- find_shot_by_character(fight, character_id) do
+      do_npc_action_with_fight(state, fight, acting_shot)
     else
+      {:error, reason} = error ->
+        Logger.error("[SoloFightServer] NPC action failed: #{inspect(reason)}")
+        error
+    end
+  end
+
+  defp do_npc_action_with_fight(state, fight, acting_shot) do
+    context = Behavior.build_context(fight, acting_shot, state.pc_character_ids)
+
+    case state.behavior_module.determine_action(context) do
+      {:ok, action_result} ->
+        apply_action_result(fight, acting_shot, action_result)
+        {:ok, action_result}
+
       {:error, reason} = error ->
         Logger.error("[SoloFightServer] NPC action failed: #{inspect(reason)}")
         error

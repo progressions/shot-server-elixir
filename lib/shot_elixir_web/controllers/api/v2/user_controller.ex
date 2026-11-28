@@ -19,7 +19,7 @@ defmodule ShotElixirWeb.Api.V2.UserController do
           :admin
 
         current_user.gamemaster && params["campaign_id"] ->
-          case Campaigns.get_campaign(params["campaign_id"]) do
+          case Campaigns.get_campaign_basic(params["campaign_id"]) do
             nil ->
               :forbidden
 

@@ -13,7 +13,7 @@ defmodule ShotElixirWeb.Api.V2.AdvancementController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with %{} = character <- Characters.get_character(character_id),
-         %{} = _campaign <- Campaigns.get_campaign(character.campaign_id),
+         %{} = _campaign <- Campaigns.get_campaign_basic(character.campaign_id),
          :ok <- authorize_character_access(character, current_user) do
       advancements = Characters.list_advancements(character_id)
 
@@ -43,7 +43,7 @@ defmodule ShotElixirWeb.Api.V2.AdvancementController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with %{} = character <- Characters.get_character(character_id),
-         %{} = campaign <- Campaigns.get_campaign(character.campaign_id),
+         %{} = campaign <- Campaigns.get_campaign_basic(character.campaign_id),
          :ok <- authorize_character_edit(character, current_user),
          {:ok, advancement} <- Characters.create_advancement(character_id, advancement_params) do
       # Broadcast character update (for advancement created) via Phoenix channels
@@ -89,7 +89,7 @@ defmodule ShotElixirWeb.Api.V2.AdvancementController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with %{} = character <- Characters.get_character(character_id),
-         %{} = _campaign <- Campaigns.get_campaign(character.campaign_id),
+         %{} = _campaign <- Campaigns.get_campaign_basic(character.campaign_id),
          :ok <- authorize_character_access(character, current_user),
          %Advancement{} = advancement <- Characters.get_advancement(id),
          :ok <- validate_advancement_belongs_to_character(advancement, character) do
@@ -128,7 +128,7 @@ defmodule ShotElixirWeb.Api.V2.AdvancementController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with %{} = character <- Characters.get_character(character_id),
-         %{} = campaign <- Campaigns.get_campaign(character.campaign_id),
+         %{} = campaign <- Campaigns.get_campaign_basic(character.campaign_id),
          :ok <- authorize_character_edit(character, current_user),
          %Advancement{} = advancement <- Characters.get_advancement(id),
          :ok <- validate_advancement_belongs_to_character(advancement, character),
@@ -181,7 +181,7 @@ defmodule ShotElixirWeb.Api.V2.AdvancementController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with %{} = character <- Characters.get_character(character_id),
-         %{} = campaign <- Campaigns.get_campaign(character.campaign_id),
+         %{} = campaign <- Campaigns.get_campaign_basic(character.campaign_id),
          :ok <- authorize_character_edit(character, current_user),
          %Advancement{} = advancement <- Characters.get_advancement(id),
          :ok <- validate_advancement_belongs_to_character(advancement, character),
@@ -237,7 +237,7 @@ defmodule ShotElixirWeb.Api.V2.AdvancementController do
   end
 
   defp authorize_character_access(character, user) do
-    campaign = Campaigns.get_campaign(character.campaign_id)
+    campaign = Campaigns.get_campaign_basic(character.campaign_id)
 
     cond do
       campaign.user_id == user.id -> :ok
@@ -250,7 +250,7 @@ defmodule ShotElixirWeb.Api.V2.AdvancementController do
   end
 
   defp authorize_character_edit(character, user) do
-    campaign = Campaigns.get_campaign(character.campaign_id)
+    campaign = Campaigns.get_campaign_basic(character.campaign_id)
 
     cond do
       campaign.user_id == user.id -> :ok

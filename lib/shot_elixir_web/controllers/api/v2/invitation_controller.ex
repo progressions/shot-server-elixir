@@ -18,7 +18,7 @@ defmodule ShotElixirWeb.Api.V2.InvitationController do
 
     if current_user.current_campaign_id do
       # Verify user has access to campaign and is gamemaster
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:not_found)
@@ -52,7 +52,7 @@ defmodule ShotElixirWeb.Api.V2.InvitationController do
 
     if current_user.current_campaign_id do
       # Verify user has access to campaign and is gamemaster
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:unprocessable_entity)
@@ -103,7 +103,7 @@ defmodule ShotElixirWeb.Api.V2.InvitationController do
     :ok = Invitations.check_invitation_rate_limit(current_user.id)
 
     if current_user.current_campaign_id do
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:not_found)
@@ -193,7 +193,7 @@ defmodule ShotElixirWeb.Api.V2.InvitationController do
               })
 
             {:error, :already_member} ->
-              campaign = Campaigns.get_campaign(invitation.campaign_id)
+              campaign = Campaigns.get_campaign_basic(invitation.campaign_id)
 
               conn
               |> put_status(:conflict)
@@ -311,7 +311,7 @@ defmodule ShotElixirWeb.Api.V2.InvitationController do
                         })
 
                       {:error, :already_member} ->
-                        campaign = Campaigns.get_campaign(invitation.campaign_id)
+                        campaign = Campaigns.get_campaign_basic(invitation.campaign_id)
 
                         conn
                         |> put_status(:conflict)
@@ -343,7 +343,7 @@ defmodule ShotElixirWeb.Api.V2.InvitationController do
     current_user = Guardian.Plug.current_resource(conn)
 
     if current_user.current_campaign_id do
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:not_found)

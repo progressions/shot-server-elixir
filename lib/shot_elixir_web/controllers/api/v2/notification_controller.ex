@@ -227,7 +227,7 @@ defmodule ShotElixirWeb.Api.V2.NotificationController do
         {:error, :no_current_campaign}
 
       campaign_id ->
-        case Campaigns.get_campaign(campaign_id) do
+        case Campaigns.get_campaign_basic(campaign_id) do
           nil -> {:error, :no_current_campaign}
           campaign -> {:ok, campaign}
         end
@@ -251,7 +251,7 @@ defmodule ShotElixirWeb.Api.V2.NotificationController do
   defp get_target_user(_params), do: {:error, :user_not_found}
 
   defp verify_campaign_member(campaign_id, user_id) do
-    campaign = Campaigns.get_campaign(campaign_id)
+    campaign = Campaigns.get_campaign_basic(campaign_id)
 
     cond do
       is_nil(campaign) ->

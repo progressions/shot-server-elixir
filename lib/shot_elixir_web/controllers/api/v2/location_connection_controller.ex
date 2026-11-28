@@ -25,7 +25,7 @@ defmodule ShotElixirWeb.Api.V2.LocationConnectionController do
         |> json(%{error: "Fight not found"})
 
       fight ->
-        case Campaigns.get_campaign(fight.campaign_id) do
+        case Campaigns.get_campaign_basic(fight.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -58,7 +58,7 @@ defmodule ShotElixirWeb.Api.V2.LocationConnectionController do
         |> json(%{error: "Site not found"})
 
       site ->
-        case Campaigns.get_campaign(site.campaign_id) do
+        case Campaigns.get_campaign_basic(site.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -93,7 +93,7 @@ defmodule ShotElixirWeb.Api.V2.LocationConnectionController do
       connection ->
         campaign_id = get_campaign_id(connection)
 
-        case Campaigns.get_campaign(campaign_id) do
+        case Campaigns.get_campaign_basic(campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -124,7 +124,7 @@ defmodule ShotElixirWeb.Api.V2.LocationConnectionController do
         |> json(%{error: "Fight not found"})
 
       fight ->
-        case Campaigns.get_campaign(fight.campaign_id) do
+        case Campaigns.get_campaign_basic(fight.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -175,7 +175,7 @@ defmodule ShotElixirWeb.Api.V2.LocationConnectionController do
         |> json(%{error: "Site not found"})
 
       site ->
-        case Campaigns.get_campaign(site.campaign_id) do
+        case Campaigns.get_campaign_basic(site.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -225,7 +225,7 @@ defmodule ShotElixirWeb.Api.V2.LocationConnectionController do
       connection ->
         campaign_id = get_campaign_id(connection)
 
-        case Campaigns.get_campaign(campaign_id) do
+        case Campaigns.get_campaign_basic(campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -277,7 +277,7 @@ defmodule ShotElixirWeb.Api.V2.LocationConnectionController do
       connection ->
         campaign_id = get_campaign_id(connection)
 
-        case Campaigns.get_campaign(campaign_id) do
+        case Campaigns.get_campaign_basic(campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -369,7 +369,6 @@ defmodule ShotElixirWeb.Api.V2.LocationConnectionController do
 
   defp authorize_campaign_access(campaign, user) do
     campaign.user_id == user.id || user.admin ||
-      (user.gamemaster && Campaigns.is_member?(campaign.id, user.id)) ||
       Campaigns.is_member?(campaign.id, user.id)
   end
 

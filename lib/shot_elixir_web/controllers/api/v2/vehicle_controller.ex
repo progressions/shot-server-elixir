@@ -82,7 +82,7 @@ defmodule ShotElixirWeb.Api.V2.VehicleController do
       |> put_status(:unprocessable_entity)
       |> json(%{error: "No active campaign selected"})
     else
-      campaign = Campaigns.get_campaign(campaign_id)
+      campaign = Campaigns.get_campaign_basic(campaign_id)
 
       cond do
         !campaign ->
@@ -380,7 +380,7 @@ defmodule ShotElixirWeb.Api.V2.VehicleController do
   end
 
   defp authorize_vehicle_edit(vehicle, user) do
-    campaign = Campaigns.get_campaign(vehicle.campaign_id)
+    campaign = Campaigns.get_campaign_basic(vehicle.campaign_id)
 
     # For cross-campaign security, return :not_found for non-members, :forbidden for members
     cond do

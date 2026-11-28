@@ -28,7 +28,7 @@ defmodule ShotElixirWeb.NotionOAuthController do
       end
 
     if user_id do
-      case Campaigns.get_campaign(campaign_id) do
+      case Campaigns.get_campaign_basic(campaign_id) do
         %Campaigns.Campaign{user_id: ^user_id} ->
           client_id =
             fetch_notion_oauth_config_value!(
@@ -99,7 +99,8 @@ defmodule ShotElixirWeb.NotionOAuthController do
            "user_id" => user_id
          } = state,
          # Verify campaign ownership again
-         %Campaigns.Campaign{user_id: ^user_id} = campaign <- Campaigns.get_campaign(campaign_id),
+         %Campaigns.Campaign{user_id: ^user_id} = campaign <-
+           Campaigns.get_campaign_basic(campaign_id),
          {:ok, token_data} <- exchange_code_for_token(code) do
       # Update campaign with Notion credentials
       update_params = %{

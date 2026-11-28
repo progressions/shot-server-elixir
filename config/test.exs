@@ -59,6 +59,9 @@ config :shot_elixir, Oban,
 # Environment identifier for services like ImageUploader
 config :shot_elixir, :environment, :test
 
+# Disable image URL caching in test mode to prevent stale entries across SQL sandbox rollbacks
+config :shot_elixir, :image_cache_enabled, false
+
 # Avoid external ImageKit calls during tests
 config :shot_elixir, :imagekit, disabled: true
 

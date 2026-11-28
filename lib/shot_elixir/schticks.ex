@@ -558,7 +558,7 @@ defmodule ShotElixir.Schticks do
     schticks =
       query
       |> Repo.all()
-      |> Enum.map(&ImageLoader.load_image_url(&1, "Schtick"))
+      |> ImageLoader.load_image_urls("Schtick")
 
     # Get total count for this batch
     total_count =

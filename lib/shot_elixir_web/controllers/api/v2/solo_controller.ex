@@ -362,7 +362,7 @@ defmodule ShotElixirWeb.Api.V2.SoloController do
   defp validate_solo_mode(_), do: {:error, :not_solo_mode}
 
   defp authorize_fight_access(fight, user) do
-    campaign = Campaigns.get_campaign(fight.campaign_id)
+    campaign = Campaigns.get_campaign_basic(fight.campaign_id)
 
     cond do
       is_nil(campaign) -> {:error, :not_found}

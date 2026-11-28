@@ -16,7 +16,7 @@ defmodule ShotElixirWeb.Api.V2.CharacterEffectController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with %{} = fight <- Fights.get_fight(fight_id),
-         %{} = _campaign <- Campaigns.get_campaign(fight.campaign_id),
+         %{} = _campaign <- Campaigns.get_campaign_basic(fight.campaign_id),
          :ok <- authorize_fight_edit(fight, current_user),
          %{} = shot <- Fights.get_shot(effect_params["shot_id"]),
          :ok <- validate_shot_belongs_to_fight(shot, fight) do
@@ -66,7 +66,7 @@ defmodule ShotElixirWeb.Api.V2.CharacterEffectController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with %{} = fight <- Fights.get_fight(fight_id),
-         %{} = _campaign <- Campaigns.get_campaign(fight.campaign_id),
+         %{} = _campaign <- Campaigns.get_campaign_basic(fight.campaign_id),
          :ok <- authorize_fight_edit(fight, current_user),
          %{} = character_effect <- Effects.get_character_effect_for_fight(fight_id, id) do
       case Effects.update_character_effect(character_effect, effect_params) do
@@ -107,7 +107,7 @@ defmodule ShotElixirWeb.Api.V2.CharacterEffectController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with %{} = fight <- Fights.get_fight(fight_id),
-         %{} = _campaign <- Campaigns.get_campaign(fight.campaign_id),
+         %{} = _campaign <- Campaigns.get_campaign_basic(fight.campaign_id),
          :ok <- authorize_fight_edit(fight, current_user),
          %{} = character_effect <- Effects.get_character_effect_for_fight(fight_id, id),
          {:ok, _deleted} <- Effects.delete_character_effect(character_effect) do
@@ -147,7 +147,7 @@ defmodule ShotElixirWeb.Api.V2.CharacterEffectController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with %{} = fight <- Fights.get_fight(fight_id),
-         %{} = campaign <- Campaigns.get_campaign(fight.campaign_id),
+         %{} = campaign <- Campaigns.get_campaign_basic(fight.campaign_id),
          true <- Campaigns.is_member?(campaign.id, current_user.id) do
       character_effects = Effects.list_character_effects_for_fight(fight_id)
       render(conn, "index.json", character_effects: character_effects)
@@ -175,7 +175,7 @@ defmodule ShotElixirWeb.Api.V2.CharacterEffectController do
   end
 
   defp authorize_fight_edit(fight, user) do
-    campaign = Campaigns.get_campaign(fight.campaign_id)
+    campaign = Campaigns.get_campaign_basic(fight.campaign_id)
 
     cond do
       campaign.user_id == user.id -> :ok

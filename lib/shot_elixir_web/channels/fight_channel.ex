@@ -46,17 +46,16 @@ defmodule ShotElixirWeb.FightChannel do
 
   @impl true
   def handle_info({:after_join, _fight_id}, socket) do
-    # Send presence state after join
+    # Send presence state and current user list to the joining socket
     push(socket, "presence_state", Presence.list(socket))
-    # Broadcast updated user list after join
-    broadcast_user_list(socket)
+    push_user_list(socket)
     {:noreply, socket}
   end
 
-  # Handle presence updates
+  # Handle presence updates - push to this socket only (each connected channel receives its own presence_diff)
   @impl true
   def handle_info(%Broadcast{event: "presence_diff"}, socket) do
-    broadcast_user_list(socket)
+    push_user_list(socket)
     {:noreply, socket}
   end
 
@@ -177,7 +176,7 @@ defmodule ShotElixirWeb.FightChannel do
             {:error, "unauthorized"}
 
           fight ->
-            case Campaigns.get_campaign(fight.campaign_id) do
+            case Campaigns.get_campaign_basic(fight.campaign_id) do
               nil ->
                 {:error, "unauthorized"}
 
@@ -204,7 +203,7 @@ defmodule ShotElixirWeb.FightChannel do
     end
   end
 
-  defp broadcast_user_list(socket) do
+  defp push_user_list(socket) do
     users =
       Presence.list(socket)
       |> Enum.map(fn {_user_id, %{metas: [meta | _]}} ->
@@ -215,7 +214,7 @@ defmodule ShotElixirWeb.FightChannel do
         }
       end)
 
-    broadcast!(socket, "users_updated", %{users: users})
+    push(socket, "users_updated", %{users: users})
   end
 
   defp get_user_name(user) do
