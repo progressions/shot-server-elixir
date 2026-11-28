@@ -422,7 +422,7 @@ defmodule ShotElixir.Services.ImagekitService do
   end
 
   defp build_stub_url(name) do
-    endpoint = url_endpoint() || ""
+    endpoint = url_endpoint()
     endpoint = String.trim_trailing(endpoint, "/")
     path = String.trim_leading(name, "/")
 

@@ -30,7 +30,7 @@ defmodule ShotElixir.Services.NotionClient do
   defp normalize_opts(opts) when is_map(opts), do: opts
   defp normalize_opts(_), do: %{}
 
-  def client(token \\ nil) do
+  def client(token) do
     # Token must be provided (from campaign OAuth). We intentionally do not
     # fall back to environment or application config to avoid accidental use of
     # stale or shared credentials.

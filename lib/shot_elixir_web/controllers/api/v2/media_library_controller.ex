@@ -103,7 +103,6 @@ defmodule ShotElixirWeb.Api.V2.MediaLibraryController do
       })
     else
       {:error, :unauthorized} -> {:error, :unauthorized}
-      {:error, reason} -> {:error, reason}
     end
   end
 

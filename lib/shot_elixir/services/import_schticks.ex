@@ -217,8 +217,6 @@ defmodule ShotElixir.Services.ImportSchticks do
     end
   end
 
-  defp titleize(nil), do: nil
-
   defp titleize(string) do
     string
     |> String.split(" ")

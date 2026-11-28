@@ -131,9 +131,6 @@ defmodule ShotElixir.Adventures do
     |> Enum.reject(&(&1 == ""))
   end
 
-  defp parse_ids(ids_param) when is_list(ids_param), do: ids_param
-  defp parse_ids(_), do: []
-
   defp apply_search_filter(query, nil), do: query
 
   defp apply_search_filter(query, search) do
@@ -717,8 +714,6 @@ defmodule ShotElixir.Adventures do
   end
 
   defp sync_fights(adventure, _), do: adventure
-
-  defp broadcast_adventure_update(nil), do: :ok
 
   defp broadcast_adventure_update(adventure_id) do
     case get_adventure(adventure_id) do

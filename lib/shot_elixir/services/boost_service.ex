@@ -71,7 +71,10 @@ defmodule ShotElixir.Services.BoostService do
 
         action_value =
           if boost_type == "attack" do
-            get_av(target, "MainAttack") || "Guns"
+            case get_av(target, "MainAttack") do
+              0 -> "Guns"
+              val -> val
+            end
           else
             "Defense"
           end
@@ -114,7 +117,6 @@ defmodule ShotElixir.Services.BoostService do
         end
       else
         {:error, reason} -> Repo.rollback(reason)
-        nil -> Repo.rollback("Missing parameters or resources")
       end
     end)
     |> case do

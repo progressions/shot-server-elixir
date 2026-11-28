@@ -132,6 +132,4 @@ defmodule ShotElixirWeb.Api.V2.SchticksView do
         url
     end
   end
-
-  defp get_image_url(_), do: nil
 end

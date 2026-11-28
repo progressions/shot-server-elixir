@@ -41,8 +41,6 @@ defmodule ShotElixir.JsonSanitizer do
 
   def sanitize(value), do: value
 
-  defp normalize_uuid(nil), do: nil
-
   defp normalize_uuid(value) when is_binary(value) and byte_size(value) == 16 do
     case UUID.load(value) do
       {:ok, uuid} -> uuid

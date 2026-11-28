@@ -106,7 +106,6 @@ defmodule ShotElixir.Chases do
        |> Map.put("evader_id", evader_id)}
     else
       {:error, _} = err -> err
-      :error -> {:error, :invalid_attributes}
     end
   end
 

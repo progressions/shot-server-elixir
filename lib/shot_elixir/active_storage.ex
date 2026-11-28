@@ -190,16 +190,11 @@ defmodule ShotElixir.ActiveStorage do
   defp build_imagekit_url(nil), do: nil
   defp build_imagekit_url(""), do: nil
 
-  defp build_imagekit_url(path) do
+  defp build_imagekit_url(path) when is_binary(path) do
     endpoint = ImagekitService.url_endpoint()
-
-    if endpoint && path do
-      endpoint = String.trim_trailing(endpoint, "/")
-      path = String.trim_leading(path, "/")
-      "#{endpoint}/#{path}"
-    else
-      nil
-    end
+    endpoint = String.trim_trailing(endpoint, "/")
+    path = String.trim_leading(path, "/")
+    "#{endpoint}/#{path}"
   end
 
   @doc """

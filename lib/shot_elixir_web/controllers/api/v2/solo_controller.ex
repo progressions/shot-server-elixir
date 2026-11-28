@@ -27,7 +27,6 @@ defmodule ShotElixirWeb.Api.V2.SoloController do
   action_fallback ShotElixirWeb.FallbackController
 
   # Format error reasons into user-friendly messages
-  defp format_error(:not_solo_mode), do: "Fight is not in solo mode"
   defp format_error(:server_not_running), do: "Solo server is not running"
   defp format_error(:already_running), do: "Solo server is already running"
   defp format_error(:unknown_action_type), do: "Unknown action type"
@@ -141,11 +140,6 @@ defmodule ShotElixirWeb.Api.V2.SoloController do
         conn
         |> put_status(:not_found)
         |> json(%{success: false, error: "Fight not found"})
-
-      {:error, reason} ->
-        conn
-        |> put_status(:unprocessable_entity)
-        |> json(%{success: false, error: format_error(reason)})
     end
   end
 
@@ -195,11 +189,6 @@ defmodule ShotElixirWeb.Api.V2.SoloController do
         conn
         |> put_status(:not_found)
         |> json(%{success: false, error: "Fight not found"})
-
-      {:error, reason} ->
-        conn
-        |> put_status(:unprocessable_entity)
-        |> json(%{success: false, error: format_error(reason)})
     end
   end
 
@@ -239,11 +228,6 @@ defmodule ShotElixirWeb.Api.V2.SoloController do
         conn
         |> put_status(:not_found)
         |> json(%{success: false, error: "Fight not found"})
-
-      {:error, reason} ->
-        conn
-        |> put_status(:unprocessable_entity)
-        |> json(%{success: false, error: format_error(reason)})
     end
   end
 
@@ -290,14 +274,6 @@ defmodule ShotElixirWeb.Api.V2.SoloController do
         conn
         |> put_status(:not_found)
         |> json(%{success: false, error: "Fight not found"})
-
-      {:error, reason} ->
-        conn
-        |> put_status(:unprocessable_entity)
-        |> json(%{
-          success: false,
-          error: format_error(reason)
-        })
     end
   end
 
@@ -338,14 +314,6 @@ defmodule ShotElixirWeb.Api.V2.SoloController do
         conn
         |> put_status(:not_found)
         |> json(%{success: false, error: "Fight not found"})
-
-      {:error, reason} ->
-        conn
-        |> put_status(:unprocessable_entity)
-        |> json(%{
-          success: false,
-          error: format_error(reason)
-        })
     end
   end
 

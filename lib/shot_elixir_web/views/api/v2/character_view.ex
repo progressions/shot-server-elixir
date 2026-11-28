@@ -347,8 +347,6 @@ defmodule ShotElixirWeb.Api.V2.CharacterView do
     end
   end
 
-  defp get_image_url(_), do: nil
-
   # Ensure description has all required keys with default values
   defp ensure_description_keys(description) when is_map(description) do
     Map.merge(@default_description, description)

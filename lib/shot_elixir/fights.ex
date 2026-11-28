@@ -245,7 +245,6 @@ defmodule ShotElixir.Fights do
     end
   end
 
-  defp normalize_uuid(nil), do: nil
   defp normalize_uuid(value) when is_binary(value) and byte_size(value) == 16, do: value
 
   defp normalize_uuid(value) when is_binary(value) do

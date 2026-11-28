@@ -189,8 +189,6 @@ defmodule ShotElixirWeb.Api.V2.UserView do
     end
   end
 
-  defp get_image_url(_), do: nil
-
   defp translate_errors(changeset) when is_map(changeset) do
     if Map.has_key?(changeset, :errors) do
       Ecto.Changeset.traverse_errors(changeset, fn {msg, opts} ->

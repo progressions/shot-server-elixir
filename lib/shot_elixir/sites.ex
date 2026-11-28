@@ -233,9 +233,6 @@ defmodule ShotElixir.Sites do
     |> Enum.map(&normalize_uuid/1)
   end
 
-  defp parse_ids(ids_param) when is_list(ids_param), do: Enum.map(ids_param, &normalize_uuid/1)
-  defp parse_ids(_), do: []
-
   defp apply_visibility_filter(query, params) do
     case params["visibility"] do
       "hidden" ->

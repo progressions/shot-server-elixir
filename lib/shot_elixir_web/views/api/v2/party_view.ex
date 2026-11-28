@@ -249,8 +249,6 @@ defmodule ShotElixirWeb.Api.V2.PartyView do
     end
   end
 
-  defp get_image_url(_), do: nil
-
   # =============================================================================
   # Slot and Template Rendering
   # =============================================================================

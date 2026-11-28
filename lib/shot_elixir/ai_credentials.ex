@@ -162,10 +162,8 @@ defmodule ShotElixir.AiCredentials do
   end
 
   def mask_api_key(%AiCredential{} = credential) do
-    case get_decrypted_api_key(credential) do
-      {:ok, key} -> mask_key_string(key)
-      _ -> nil
-    end
+    {:ok, key} = get_decrypted_api_key(credential)
+    mask_key_string(key)
   end
 
   defp mask_key_string(key) when is_binary(key) do

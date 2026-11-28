@@ -67,8 +67,4 @@ defmodule ShotElixir.Discord.Consumer do
 
     :ok
   end
-
-  def handle_event(_event) do
-    :noop
-  end
 end

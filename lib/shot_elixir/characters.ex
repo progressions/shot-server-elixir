@@ -369,9 +369,6 @@ defmodule ShotElixir.Characters do
     |> Enum.reject(&(&1 == ""))
   end
 
-  defp parse_ids(ids_param) when is_list(ids_param), do: ids_param
-  defp parse_ids(_), do: []
-
   defp apply_sorting(query, params) do
     alias ShotElixir.Factions.Faction
     alias ShotElixir.Junctures.Juncture

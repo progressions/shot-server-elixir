@@ -331,8 +331,9 @@ defmodule ShotElixir.Characters.Character do
   end
 
   # Add rich_text property with mention conversion support
-  defp maybe_add_rich_text_with_mentions(properties, _key, nil, _campaign), do: properties
-  defp maybe_add_rich_text_with_mentions(properties, _key, "", _campaign), do: properties
+  defp maybe_add_rich_text_with_mentions(properties, _key, value, _campaign)
+       when value in [nil, ""],
+       do: properties
 
   defp maybe_add_rich_text_with_mentions(properties, key, value, campaign) do
     rich_text = MentionConverter.html_to_notion_rich_text(value, campaign)

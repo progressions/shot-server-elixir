@@ -228,9 +228,6 @@ defmodule ShotElixir.Junctures do
     |> Enum.reject(&(&1 == ""))
   end
 
-  defp parse_ids(ids_param) when is_list(ids_param), do: ids_param
-  defp parse_ids(_), do: []
-
   defp apply_visibility_filter(query, params) do
     case params["visibility"] do
       "hidden" ->

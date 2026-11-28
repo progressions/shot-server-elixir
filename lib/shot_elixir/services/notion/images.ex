@@ -442,8 +442,6 @@ defmodule ShotElixir.Services.Notion.Images do
     end
   end
 
-  defp already_on_imagekit?(_), do: false
-
   defp do_download_with_temp_file(url, character) do
     unique_id = :erlang.unique_integer([:positive])
     temp_path = Path.join(System.tmp_dir!(), "notion_image_#{character.id}_#{unique_id}")
