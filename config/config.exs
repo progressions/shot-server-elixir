@@ -53,7 +53,7 @@ config :shot_elixir, :imagekit,
   environment: config_env()
 
 # Remote image download allowlist (SSRF protection)
-config :shot_elixir, :image_download, allowed_hosts: [~r/\.imagekit\.io$/]
+config :shot_elixir, :image_download, allowed_hosts: [~r/\.imagekit\.io$/E]
 
 # Waffle configuration for file uploads
 config :waffle,
