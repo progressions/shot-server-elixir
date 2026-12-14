@@ -29,7 +29,9 @@ defmodule ShotElixir.Services.CombatActionService do
   - {:ok, fight} on success
   - {:error, reason} on failure
   """
-  def apply_combat_action(%Fight{} = fight, character_updates) when is_list(character_updates) do
+  def apply_combat_action(%Fight{} = fight, character_updates, opts \\ [])
+      when is_list(character_updates) do
+    should_broadcast = Keyword.get(opts, :broadcast, true)
     Logger.info("🔄 Processing #{length(character_updates)} combat updates for fight #{fight.id}")
 
     Repo.transaction(fn ->
@@ -44,11 +46,22 @@ defmodule ShotElixir.Services.CombatActionService do
         end
       end)
 
-      # Touch the fight to update timestamp
-      Fights.touch_fight(fight)
+      # Touch the fight timestamp inside transaction without broadcasting uncommitted data
+      Fights.touch_fight(fight, broadcast: false)
 
       fight
     end)
+    |> case do
+      {:ok, updated_fight} ->
+        if should_broadcast do
+          Fights.touch_fight(updated_fight)
+        else
+          {:ok, updated_fight}
+        end
+
+      error ->
+        error
+    end
   end
 
   # Process a single character update
@@ -77,12 +90,15 @@ defmodule ShotElixir.Services.CombatActionService do
   end
 
   defp maybe_create_event(fight, %{"event" => event_data}) when is_map(event_data) do
-    case Fights.create_fight_event(%{
-           "fight_id" => fight.id,
-           "event_type" => event_data["event_type"] || event_data["type"] || "combat_action",
-           "description" => event_data["description"] || "Combat action",
-           "details" => event_data["details"] || event_data
-         }) do
+    case Fights.create_fight_event(
+           %{
+             "fight_id" => fight.id,
+             "event_type" => event_data["event_type"] || event_data["type"] || "combat_action",
+             "description" => event_data["description"] || "Combat action",
+             "details" => event_data["details"] || event_data
+           },
+           broadcast: false
+         ) do
       {:ok, _} ->
         :ok
 
@@ -99,12 +115,12 @@ defmodule ShotElixir.Services.CombatActionService do
     updates = build_shot_updates(shot, update)
     character_updates = build_character_updates(shot, update)
 
-    # Update shot if there are shot-level changes
+    # Update shot if there are shot-level changes (defer broadcast until transaction commits)
     result =
       if map_size(updates) > 0 do
-        case Fights.update_shot(shot, updates) do
+        case Fights.update_shot(shot, updates, broadcast: false) do
           {:ok, updated_shot} ->
-            log_shot_update(updated_shot, updates)
+            log_shot_update(shot, updates)
             {:ok, updated_shot}
 
           error ->
@@ -116,12 +132,18 @@ defmodule ShotElixir.Services.CombatActionService do
 
     # Update character if there are character-level changes (e.g., wounds for PCs)
     if map_size(character_updates) > 0 && shot.character_id do
-      case Characters.get_character(shot.character_id) do
+      character =
+        case shot.character do
+          %Character{} = preloaded -> preloaded
+          _ -> Characters.get_character(shot.character_id)
+        end
+
+      case character do
         nil ->
           result
 
         character ->
-          case Characters.update_character(character, character_updates) do
+          case Characters.update_character(character, character_updates, broadcast: false) do
             {:ok, updated_character} ->
               log_character_update(updated_character, character_updates)
               {:ok, updated_character}
@@ -316,27 +338,32 @@ defmodule ShotElixir.Services.CombatActionService do
   defp maybe_add(map, _key, nil), do: map
   defp maybe_add(map, key, value), do: Map.put(map, key, value)
 
-  # Logging helpers
+  # Logging helpers (uses already-loaded associations to avoid extra DB queries)
   defp log_shot_update(shot, updates) do
-    shot_with_entity = Repo.preload(shot, [:character, :vehicle])
-    entity_name = get_entity_name(shot_with_entity)
+    entity_name = get_entity_name(shot)
 
     Enum.each(updates, fn {key, value} ->
-      Logger.info("  Updated #{entity_name}: #{key} = #{value}")
+      Logger.debug("  Updated #{entity_name}: #{key} = #{value}")
     end)
   end
 
   defp log_character_update(character, updates) do
     Enum.each(updates, fn {key, value} ->
-      Logger.info("  Updated #{character.name}: #{key} = #{inspect(value)}")
+      Logger.debug("  Updated #{character.name}: #{key} = #{inspect(value)}")
     end)
   end
 
   defp get_entity_name(shot) do
     cond do
-      shot.character -> shot.character.name
-      shot.vehicle -> shot.vehicle.name
-      true -> "Unknown"
+      match?(%Character{}, Map.get(shot, :character)) ->
+        shot.character.name
+
+      is_map(Map.get(shot, :vehicle)) and
+          not is_struct(Map.get(shot, :vehicle), Ecto.Association.NotLoaded) ->
+        shot.vehicle.name
+
+      true ->
+        "Shot #{shot.id}"
     end
   end
 end

@@ -19,7 +19,9 @@ defmodule ShotElixirWeb.Api.V2.CliAuthController do
 
   action_fallback ShotElixirWeb.FallbackController
 
-  @frontend_url Application.compile_env(:shot_elixir, :frontend_url, "https://chiwar.net")
+  defp frontend_url do
+    Application.get_env(:shot_elixir, :frontend_url, "https://chiwar.net")
+  end
 
   @doc """
   Starts a new CLI authorization session.
@@ -37,7 +39,7 @@ defmodule ShotElixirWeb.Api.V2.CliAuthController do
       :ok ->
         case Accounts.create_cli_auth_code() do
           {:ok, auth_code} ->
-            url = "#{@frontend_url}/cli/auth?code=#{auth_code.code}"
+            url = "#{frontend_url()}/cli/auth?code=#{auth_code.code}"
             expires_in = DateTime.diff(auth_code.expires_at, DateTime.utc_now())
 
             conn

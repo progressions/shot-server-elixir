@@ -18,7 +18,7 @@ defmodule ShotElixirWeb.Api.V2.SearchController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with {:ok, campaign_id} <- get_current_campaign_id(current_user),
-         campaign when not is_nil(campaign) <- Campaigns.get_campaign(campaign_id),
+         campaign when not is_nil(campaign) <- Campaigns.get_campaign_basic(campaign_id),
          :ok <- authorize_campaign_access(campaign, current_user) do
       query = (params["q"] || "") |> String.trim()
       result = Search.search_campaign(campaign.id, query)

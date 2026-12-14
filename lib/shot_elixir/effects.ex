@@ -77,26 +77,24 @@ defmodule ShotElixir.Effects do
   Note: Works for both character and vehicle effects.
   """
   def expire_effects_for_fight(%Fight{} = fight) do
-    # Find all character effects for this fight with expiry set
+    # Shots count DOWN from 18 to 0; effects expire when fight.sequence < end_shot.
+    # Push the expiry predicate into SQL to avoid loading active effects into Elixir.
     expired_effects =
       from(ce in CharacterEffect,
         join: s in assoc(ce, :shot),
         where: s.fight_id == ^fight.id,
-        where: not is_nil(ce.end_shot),
+        where: not is_nil(ce.end_shot) and ce.end_shot > ^fight.sequence,
         preload: [:character, :vehicle, :shot]
       )
       |> Repo.all()
-      |> Enum.filter(fn effect ->
-        is_expired?(effect, fight)
-      end)
 
-    # Process each expired effect, tracking successful deletions
-    deleted_effects =
-      Enum.reduce(expired_effects, [], fn effect, acc ->
-        # Get the character or vehicle name
+    if expired_effects == [] do
+      {:ok, []}
+    else
+      # Log a FightEvent for each expired effect (without intermediate broadcasts)
+      Enum.each(expired_effects, fn effect ->
         entity_name = get_entity_name(effect)
 
-        # Create FightEvent for the expiry
         description =
           if effect.name do
             "Effect '#{effect.name}' expired on #{entity_name}"
@@ -104,7 +102,6 @@ defmodule ShotElixir.Effects do
             "Effect expired on #{entity_name}"
           end
 
-        # Create the fight event (log errors but don't fail)
         case Fights.create_fight_event(
                %{
                  fight_id: fight.id,
@@ -125,36 +122,15 @@ defmodule ShotElixir.Effects do
           {:ok, _event} -> :ok
           {:error, _reason} -> :ok
         end
-
-        # Delete the effect and track successful deletions
-        case Repo.delete(effect) do
-          {:ok, _deleted} -> [effect | acc]
-          {:error, _changeset} -> acc
-        end
       end)
 
-    {:ok, Enum.reverse(deleted_effects)}
-  end
+      # Batch-delete all expired effects in a single query
+      expired_ids = Enum.map(expired_effects, & &1.id)
 
-  defp is_expired?(%CharacterEffect{} = effect, %Fight{} = fight) do
-    current_shot = fight.sequence
+      from(ce in CharacterEffect, where: ce.id in ^expired_ids)
+      |> Repo.delete_all()
 
-    # Currently only checks end_shot against current shot.
-    # end_sequence is stored for future use when sequence_number tracking is added to Fight.
-    # Shots count DOWN, so effect expires when current_shot < end_shot
-    case {effect.end_sequence, effect.end_shot} do
-      {nil, nil} ->
-        # No expiry set
-        false
-
-      {nil, end_shot} ->
-        # Only end_shot set - expires when current shot passes it
-        current_shot < end_shot
-
-      {_end_sequence, end_shot} ->
-        # Both set - for now, just check end_shot
-        # end_sequence will be used when Fight tracks sequence_number
-        current_shot < end_shot
+      {:ok, expired_effects}
     end
   end
 

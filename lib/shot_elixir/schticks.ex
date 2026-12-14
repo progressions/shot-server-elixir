@@ -285,9 +285,6 @@ defmodule ShotElixir.Schticks do
     |> Enum.reject(&(&1 == ""))
   end
 
-  defp parse_ids(ids_param) when is_list(ids_param), do: ids_param
-  defp parse_ids(_), do: []
-
   defp apply_sorting(query, params) do
     sort = params["sort"] || "created_at"
     order = if String.downcase(params["order"] || "") == "asc", do: :asc, else: :desc
@@ -558,7 +555,7 @@ defmodule ShotElixir.Schticks do
     schticks =
       query
       |> Repo.all()
-      |> Enum.map(&ImageLoader.load_image_url(&1, "Schtick"))
+      |> ImageLoader.load_image_urls("Schtick")
 
     # Get total count for this batch
     total_count =

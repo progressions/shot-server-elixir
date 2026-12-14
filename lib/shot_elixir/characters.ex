@@ -31,20 +31,9 @@ defmodule ShotElixir.Characters do
     require Logger
     Logger.debug("Characters.list_campaign_characters called with params: #{inspect(params)}")
 
-    # Get pagination parameters - handle both string and integer params
-    per_page =
-      case params["per_page"] do
-        nil -> 15
-        value when is_integer(value) -> value
-        value when is_binary(value) -> String.to_integer(value)
-      end
-
-    page =
-      case params["page"] do
-        nil -> 1
-        value when is_integer(value) -> value
-        value when is_binary(value) -> String.to_integer(value)
-      end
+    # Get pagination parameters - handle both string and integer params, clamped to safe bounds
+    per_page = parse_positive_int(params["per_page"], 15, 100)
+    page = parse_positive_int(params["page"], 1, 10_000)
 
     offset = (page - 1) * per_page
 
@@ -136,13 +125,18 @@ defmodule ShotElixir.Characters do
       end
 
     # Apply character_type filter if present
-    # character_type is stored in action_values["Type"]
+    # character_type is stored in action_values["Type"]; @> leverages index_characters_on_action_values GIN index
     query =
       if params["character_type"] && params["character_type"] != "" do
         Logger.debug("Applying character_type filter: #{params["character_type"]}")
 
         from c in query,
-          where: fragment("?->>'Type' = ?", c.action_values, ^params["character_type"])
+          where:
+            fragment(
+              "? @> jsonb_build_object('Type', ?::text)",
+              c.action_values,
+              ^params["character_type"]
+            )
       else
         Logger.debug("No character_type filter applied (empty or nil)")
         query
@@ -163,14 +157,19 @@ defmodule ShotElixir.Characters do
       end
 
     # Apply archetype filter if present
-    # archetype is stored in action_values["Archetype"]
+    # archetype is stored in action_values["Archetype"]; @> leverages index_characters_on_action_values GIN index
     # Special case: "__NONE__" means empty string archetype
     query =
       if params["archetype"] && params["archetype"] != "" do
         archetype_value = if params["archetype"] == "__NONE__", do: "", else: params["archetype"]
 
         from c in query,
-          where: fragment("?->>'Archetype' = ?", c.action_values, ^archetype_value)
+          where:
+            fragment(
+              "? @> jsonb_build_object('Archetype', ?::text)",
+              c.action_values,
+              ^archetype_value
+            )
       else
         query
       end
@@ -227,9 +226,14 @@ defmodule ShotElixir.Characters do
       |> Enum.uniq()
       |> Enum.sort()
 
-    # Get factions used by these characters (like Rails does)
-    faction_ids = Enum.map(characters, & &1.faction_id)
-    factions = ShotElixir.Factions.get_factions_by_ids(faction_ids)
+    # Derive factions directly from already-preloaded :faction associations (avoids redundant query)
+    factions =
+      characters
+      |> Enum.map(& &1.faction)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq_by(& &1.id)
+      |> Enum.sort_by(&String.downcase(&1.name || ""))
+      |> Enum.map(fn f -> %{id: f.id, name: f.name} end)
 
     # Return characters with pagination metadata, archetypes, and factions
     %{
@@ -346,15 +350,24 @@ defmodule ShotElixir.Characters do
       else: from(c in query, where: c.id in ^parsed)
   end
 
+  defp parse_positive_int(nil, default, _max), do: default
+  defp parse_positive_int(v, _default, max) when is_integer(v), do: v |> max(1) |> min(max)
+
+  defp parse_positive_int(v, default, max) when is_binary(v) do
+    case Integer.parse(v) do
+      {n, ""} -> n |> max(1) |> min(max)
+      _ -> default
+    end
+  end
+
+  defp parse_positive_int(_, default, _max), do: default
+
   defp parse_ids(ids_param) when is_binary(ids_param) do
     ids_param
     |> String.split(",")
     |> Enum.map(&String.trim/1)
     |> Enum.reject(&(&1 == ""))
   end
-
-  defp parse_ids(ids_param) when is_list(ids_param), do: ids_param
-  defp parse_ids(_), do: []
 
   defp apply_sorting(query, params) do
     alias ShotElixir.Factions.Faction
@@ -554,6 +567,7 @@ defmodule ShotElixir.Characters do
     {site_ids, attrs} = Map.pop(attrs, "site_ids", Map.pop(attrs, :site_ids, nil) |> elem(0))
 
     skip_notion_sync = Keyword.get(opts, :skip_notion_sync, false)
+    should_broadcast = Keyword.get(opts, :broadcast, true)
 
     Multi.new()
     |> Multi.update(:character, Character.changeset(character, attrs))
@@ -569,16 +583,6 @@ defmodule ShotElixir.Characters do
     |> Multi.run(:sync_sites, fn _repo, %{character: updated_character} ->
       sync_character_sites(updated_character.id, site_ids)
     end)
-    |> Multi.run(:broadcast, fn _repo, %{character: character} ->
-      # Preload associations before broadcasting
-      character_with_associations =
-        Repo.preload(character, [:user, :faction, :juncture, :image_positions, :weapons],
-          force: true
-        )
-
-      broadcast_change(character_with_associations, :update)
-      {:ok, character}
-    end)
     |> Multi.run(:notion_sync, fn _repo, %{character: character} ->
       # Skip Notion sync when updating from webhook to prevent ping-pong loops
       unless skip_notion_sync do
@@ -589,8 +593,14 @@ defmodule ShotElixir.Characters do
     end)
     |> Repo.transaction()
     |> case do
-      {:ok, %{character: character}} ->
-        {:ok, get_character(character.id) || character}
+      {:ok, %{character: updated_character}} ->
+        if should_broadcast do
+          full_character = get_character(updated_character.id) || updated_character
+          broadcast_change(full_character, :update)
+          {:ok, full_character}
+        else
+          {:ok, updated_character}
+        end
 
       {:error, :character, changeset, _} ->
         {:error, changeset}

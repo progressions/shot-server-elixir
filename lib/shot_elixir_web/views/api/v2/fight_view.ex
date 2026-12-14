@@ -5,13 +5,15 @@ defmodule ShotElixirWeb.Api.V2.FightView do
         seasons: seasons,
         is_autocomplete: is_autocomplete
       }) do
+    image_maps = if is_autocomplete, do: nil, else: batch_load_nested_image_urls(fights)
+
     %{
       fights:
         Enum.map(fights, fn fight ->
           if is_autocomplete do
             render_fight_autocomplete(fight)
           else
-            render_fight(fight)
+            render_fight(fight, image_maps)
           end
         end),
       seasons: seasons,
@@ -21,8 +23,10 @@ defmodule ShotElixirWeb.Api.V2.FightView do
 
   # Fallback for backward compatibility
   def render("index.json", %{fights: fights, meta: meta}) do
+    image_maps = batch_load_nested_image_urls(fights)
+
     %{
-      fights: Enum.map(fights, &render_fight/1),
+      fights: Enum.map(fights, &render_fight(&1, image_maps)),
       meta: meta
     }
   end
@@ -62,7 +66,9 @@ defmodule ShotElixirWeb.Api.V2.FightView do
   """
   def render_for_index(fight), do: render_fight(fight)
 
-  defp render_fight(fight) do
+  defp render_fight(fight, image_maps \\ nil) do
+    image_maps = image_maps || batch_load_nested_image_urls([fight])
+
     %{
       id: fight.id,
       name: fight.name,
@@ -72,11 +78,11 @@ defmodule ShotElixirWeb.Api.V2.FightView do
       updated_at: fight.updated_at,
       active: fight.active,
       sequence: fight.sequence,
-      characters: render_characters_if_loaded(fight),
+      characters: render_characters_if_loaded(fight, image_maps.characters),
       character_ids: get_character_ids(fight),
       vehicles: render_vehicles_if_loaded(fight),
       vehicle_ids: get_vehicle_ids(fight),
-      adventures: render_adventures_if_loaded(fight),
+      adventures: render_adventures_if_loaded(fight, image_maps.adventures),
       adventure_ids: get_adventure_ids(fight),
       entity_class: "Fight",
       started_at: fight.started_at,
@@ -90,6 +96,55 @@ defmodule ShotElixirWeb.Api.V2.FightView do
       solo_player_character_ids: fight.solo_player_character_ids || [],
       solo_behavior_type: fight.solo_behavior_type,
       image_positions: []
+    }
+  end
+
+  defp batch_load_nested_image_urls(fights) do
+    character_ids =
+      fights
+      |> Enum.flat_map(fn fight ->
+        case Map.get(fight, :shots) do
+          shots when is_list(shots) ->
+            Enum.reduce(shots, [], fn shot, acc ->
+              case Map.get(shot, :character) do
+                %{id: id} = char when is_binary(id) ->
+                  if is_nil(Map.get(char, :image_url)), do: [id | acc], else: acc
+
+                _ ->
+                  acc
+              end
+            end)
+
+          _ ->
+            []
+        end
+      end)
+      |> Enum.uniq()
+
+    adventure_ids =
+      fights
+      |> Enum.flat_map(fn fight ->
+        case Map.get(fight, :adventure_fights) do
+          afs when is_list(afs) ->
+            Enum.reduce(afs, [], fn af, acc ->
+              case Map.get(af, :adventure) do
+                %{id: id} = adv when is_binary(id) ->
+                  if is_nil(Map.get(adv, :image_url)), do: [id | acc], else: acc
+
+                _ ->
+                  acc
+              end
+            end)
+
+          _ ->
+            []
+        end
+      end)
+      |> Enum.uniq()
+
+    %{
+      characters: ShotElixir.ActiveStorage.get_image_urls_for_records("Character", character_ids),
+      adventures: ShotElixir.ActiveStorage.get_image_urls_for_records("Adventure", adventure_ids)
     }
   end
 
@@ -119,7 +174,7 @@ defmodule ShotElixirWeb.Api.V2.FightView do
     })
   end
 
-  defp render_characters_if_loaded(fight) do
+  defp render_characters_if_loaded(fight, character_image_urls) do
     # Get characters from shots to preserve duplicates (same character can have multiple shots)
     case Map.get(fight, :shots) do
       %Ecto.Association.NotLoaded{} ->
@@ -129,14 +184,10 @@ defmodule ShotElixirWeb.Api.V2.FightView do
         []
 
       shots ->
-        characters =
-          shots
-          |> Enum.map(& &1.character)
-          |> Enum.reject(&is_nil/1)
-
-        # Load image URLs for all characters efficiently
-        characters_with_images = ShotElixir.ImageLoader.load_image_urls(characters, "Character")
-        Enum.map(characters_with_images, &render_character_autocomplete/1)
+        shots
+        |> Enum.map(& &1.character)
+        |> Enum.filter(&match?(%{id: id} when not is_nil(id), &1))
+        |> Enum.map(&render_character_autocomplete(&1, character_image_urls))
     end
   end
 
@@ -152,7 +203,7 @@ defmodule ShotElixirWeb.Api.V2.FightView do
       shots ->
         shots
         |> Enum.map(& &1.vehicle)
-        |> Enum.reject(&is_nil/1)
+        |> Enum.filter(&match?(%{id: id} when not is_nil(id), &1))
         |> Enum.map(&render_vehicle_lite/1)
     end
   end
@@ -189,7 +240,7 @@ defmodule ShotElixirWeb.Api.V2.FightView do
     end
   end
 
-  defp render_adventures_if_loaded(fight) do
+  defp render_adventures_if_loaded(fight, adventure_image_urls) do
     case Map.get(fight, :adventure_fights) do
       %Ecto.Association.NotLoaded{} ->
         []
@@ -200,8 +251,8 @@ defmodule ShotElixirWeb.Api.V2.FightView do
       adventure_fights ->
         adventure_fights
         |> Enum.map(& &1.adventure)
-        |> Enum.reject(&is_nil/1)
-        |> Enum.map(&render_adventure_lite/1)
+        |> Enum.filter(&match?(%{id: id} when not is_nil(id), &1))
+        |> Enum.map(&render_adventure_lite(&1, adventure_image_urls))
     end
   end
 
@@ -220,20 +271,20 @@ defmodule ShotElixirWeb.Api.V2.FightView do
     end
   end
 
-  defp render_adventure_lite(adventure) do
+  defp render_adventure_lite(adventure, adventure_image_urls) do
     %{
       id: adventure.id,
       name: adventure.name,
-      image_url: get_image_url(adventure),
+      image_url: Map.get(adventure, :image_url) || Map.get(adventure_image_urls, adventure.id),
       entity_class: "Adventure"
     }
   end
 
-  defp render_character_autocomplete(character) do
+  defp render_character_autocomplete(character, character_image_urls) do
     %{
       id: character.id,
       name: character.name,
-      image_url: get_image_url(character),
+      image_url: Map.get(character, :image_url) || Map.get(character_image_urls, character.id),
       entity_class: "Character"
     }
   end
@@ -279,8 +330,6 @@ defmodule ShotElixirWeb.Api.V2.FightView do
         url
     end
   end
-
-  defp get_image_url(_), do: nil
 
   defp translate_errors(changeset) when is_map(changeset) do
     if Map.has_key?(changeset, :errors) do

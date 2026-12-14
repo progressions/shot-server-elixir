@@ -14,7 +14,7 @@ defmodule ShotElixirWeb.Api.V2.AiImageController do
 
     if current_user.current_campaign_id do
       # Verify user has access to campaign
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:not_found)
@@ -128,13 +128,11 @@ defmodule ShotElixirWeb.Api.V2.AiImageController do
   # POST /api/v2/ai_images/attach
   # Attaches image from URL to an entity
   def attach(conn, params) do
-    IO.inspect(params, label: "AI Image attach params")
     current_user = Guardian.Plug.current_resource(conn)
-    IO.inspect({current_user.id, current_user.current_campaign_id}, label: "User and Campaign")
 
     if current_user.current_campaign_id do
       # Verify user has access to campaign
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:not_found)
@@ -235,16 +233,6 @@ defmodule ShotElixirWeb.Api.V2.AiImageController do
                               plural_string = pluralize_entity(entity_class)
                               plural_key = String.to_atom(plural_string)
 
-                              IO.puts(
-                                "📡 Broadcasting #{entity_class} update to campaign:#{current_user.current_campaign_id}"
-                              )
-
-                              IO.puts(
-                                "🔑 Entity key: #{inspect(entity_key)}, Plural key: #{inspect(plural_key)} (from '#{plural_string}')"
-                              )
-
-                              IO.inspect(serialized_entity, label: "#{entity_class} data")
-
                               # Use Phoenix PubSub for campaign broadcast with plural reload signal
                               Phoenix.PubSub.broadcast!(
                                 ShotElixir.PubSub,
@@ -252,8 +240,6 @@ defmodule ShotElixirWeb.Api.V2.AiImageController do
                                 {:campaign_broadcast,
                                  %{entity_key => serialized_entity, plural_key => "reload"}}
                               )
-
-                              IO.puts("✅ Broadcast sent successfully")
 
                               conn
                               |> put_status(:ok)
@@ -303,7 +289,6 @@ defmodule ShotElixirWeb.Api.V2.AiImageController do
   # Private helper functions
   defp authorize_campaign_access(campaign, user) do
     campaign.user_id == user.id || user.admin ||
-      (user.gamemaster && Campaigns.is_member?(campaign.id, user.id)) ||
       Campaigns.is_member?(campaign.id, user.id)
   end
 

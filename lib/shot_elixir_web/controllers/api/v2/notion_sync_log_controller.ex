@@ -88,7 +88,7 @@ defmodule ShotElixirWeb.Api.V2.NotionSyncLogController do
 
   # Private helper to check admin/gamemaster access
   defp authorize_admin_access(entity, user) do
-    campaign = Campaigns.get_campaign(entity.campaign_id)
+    campaign = Campaigns.get_campaign_basic(entity.campaign_id)
 
     cond do
       user.admin ->

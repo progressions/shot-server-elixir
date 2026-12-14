@@ -84,6 +84,32 @@ defmodule ShotElixir.Accounts.User do
     |> generate_jti()
   end
 
+  @doc """
+  Changeset for public HTTP registration endpoints.
+  Never casts privileged fields such as :admin or :current_campaign_id.
+  """
+  def public_registration_changeset(user, attrs) do
+    user
+    |> cast(attrs, [
+      :email,
+      :password,
+      :first_name,
+      :last_name,
+      :at_a_glance,
+      :gamemaster,
+      :pending_invitation_id
+    ])
+    |> validate_required([:email, :first_name, :last_name, :password])
+    |> validate_format(:email, ~r/\A[^@\s]+@[^@.\s]+(?:\.[^@.\s]+)+\z/)
+    |> validate_length(:first_name, min: 2)
+    |> validate_length(:last_name, min: 2)
+    |> validate_password_strength()
+    |> unique_constraint(:email, name: :index_users_on_email)
+    |> set_name()
+    |> hash_password()
+    |> generate_jti()
+  end
+
   def confirmation_changeset(user, attrs) do
     user
     |> cast(attrs, [:confirmed_at, :confirmation_token, :confirmation_sent_at])
@@ -96,7 +122,6 @@ defmodule ShotElixir.Accounts.User do
       :first_name,
       :last_name,
       :at_a_glance,
-      :admin,
       :gamemaster,
       :current_campaign_id
     ])
@@ -108,12 +133,19 @@ defmodule ShotElixir.Accounts.User do
     |> set_name()
   end
 
+  def admin_update_changeset(user, attrs) do
+    user
+    |> update_changeset(attrs)
+    |> cast(attrs, [:admin, :active])
+  end
+
   def password_changeset(user, attrs) do
     user
     |> cast(attrs, [:password])
     |> validate_required([:password])
     |> validate_password_strength()
     |> hash_password()
+    |> generate_jti()
   end
 
   @doc """

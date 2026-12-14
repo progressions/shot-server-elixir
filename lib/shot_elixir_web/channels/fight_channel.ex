@@ -46,17 +46,16 @@ defmodule ShotElixirWeb.FightChannel do
 
   @impl true
   def handle_info({:after_join, _fight_id}, socket) do
-    # Send presence state after join
+    # Send presence state and current user list to the joining socket
     push(socket, "presence_state", Presence.list(socket))
-    # Broadcast updated user list after join
-    broadcast_user_list(socket)
+    push_user_list(socket)
     {:noreply, socket}
   end
 
-  # Handle presence updates
+  # Handle presence updates - push to this socket only (each connected channel receives its own presence_diff)
   @impl true
   def handle_info(%Broadcast{event: "presence_diff"}, socket) do
-    broadcast_user_list(socket)
+    push_user_list(socket)
     {:noreply, socket}
   end
 
@@ -73,6 +72,9 @@ defmodule ShotElixirWeb.FightChannel do
       nil ->
         {:reply, {:error, %{reason: "Shot not found"}}, socket}
 
+      shot when shot.fight_id != socket.assigns.fight.id ->
+        {:reply, {:error, %{reason: "Shot not found"}}, socket}
+
       shot ->
         case Fights.update_shot(shot, updates) do
           {:ok, updated_shot} ->
@@ -81,8 +83,8 @@ defmodule ShotElixirWeb.FightChannel do
               "updated_by" => socket.assigns.user_id
             })
 
-            # Update Discord fight message if connected
-            fight = Fights.get_fight(shot.fight_id)
+            # Update Discord fight message if connected (lightweight lookup without full encounter preloads)
+            fight = ShotElixir.Repo.get(ShotElixir.Fights.Fight, shot.fight_id)
             Notifications.maybe_notify_discord(fight)
 
             {:reply, :ok, socket}
@@ -177,7 +179,7 @@ defmodule ShotElixirWeb.FightChannel do
             {:error, "unauthorized"}
 
           fight ->
-            case Campaigns.get_campaign(fight.campaign_id) do
+            case Campaigns.get_campaign_basic(fight.campaign_id) do
               nil ->
                 {:error, "unauthorized"}
 
@@ -186,7 +188,7 @@ defmodule ShotElixirWeb.FightChannel do
                   campaign.user_id == user.id ->
                     {:ok, fight}
 
-                  user.gamemaster || user.admin ->
+                  user.admin ->
                     {:ok, fight}
 
                   Campaigns.is_campaign_member?(campaign.id, user.id) ->
@@ -204,7 +206,7 @@ defmodule ShotElixirWeb.FightChannel do
     end
   end
 
-  defp broadcast_user_list(socket) do
+  defp push_user_list(socket) do
     users =
       Presence.list(socket)
       |> Enum.map(fn {_user_id, %{metas: [meta | _]}} ->
@@ -215,7 +217,7 @@ defmodule ShotElixirWeb.FightChannel do
         }
       end)
 
-    broadcast!(socket, "users_updated", %{users: users})
+    push(socket, "users_updated", %{users: users})
   end
 
   defp get_user_name(user) do

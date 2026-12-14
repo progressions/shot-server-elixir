@@ -26,7 +26,7 @@ defmodule ShotElixirWeb.Api.V2.NotionController do
     with {:current_campaign, campaign_id} when not is_nil(campaign_id) <-
            {:current_campaign, user.current_campaign_id},
          {:campaign, %Campaigns.Campaign{} = campaign} <-
-           {:campaign, Campaigns.get_campaign(campaign_id)},
+           {:campaign, Campaigns.get_campaign_basic(campaign_id)},
          {:token, token} when not is_nil(token) <-
            {:token, campaign.notion_access_token} do
       # Use Notion search API to find all databases the user has access to
@@ -203,7 +203,7 @@ defmodule ShotElixirWeb.Api.V2.NotionController do
     with {:current_campaign, campaign_id} when not is_nil(campaign_id) <-
            {:current_campaign, user.current_campaign_id},
          {:campaign, %Campaigns.Campaign{} = campaign} <-
-           {:campaign, Campaigns.get_campaign(campaign_id)},
+           {:campaign, Campaigns.get_campaign_basic(campaign_id)},
          {:token, token} when is_binary(token) and token != "" <-
            {:token, campaign.notion_access_token} do
       {:ok, campaign, token}
@@ -318,7 +318,7 @@ defmodule ShotElixirWeb.Api.V2.NotionController do
     with {:current_campaign, campaign_id} when not is_nil(campaign_id) <-
            {:current_campaign, user.current_campaign_id},
          {:campaign, %Campaigns.Campaign{} = campaign} <-
-           {:campaign, Campaigns.get_campaign(campaign_id)},
+           {:campaign, Campaigns.get_campaign_basic(campaign_id)},
          {:token, token} when not is_nil(token) <-
            {:token, campaign.notion_access_token},
          {:database, database_id} when not is_nil(database_id) and database_id != "" <-

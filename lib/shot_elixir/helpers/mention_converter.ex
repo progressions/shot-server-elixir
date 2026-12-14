@@ -661,8 +661,6 @@ defmodule ShotElixir.Helpers.MentionConverter do
     |> String.trim()
   end
 
-  defp strip_all_html(_), do: ""
-
   # Strip HTML tags but preserve leading/trailing whitespace (for text segments)
   defp strip_html_preserve_whitespace(text) when is_binary(text) do
     text
@@ -673,8 +671,6 @@ defmodule ShotElixir.Helpers.MentionConverter do
 
     # Don't trim - preserve whitespace at boundaries
   end
-
-  defp strip_html_preserve_whitespace(_), do: ""
 
   # Escape HTML special characters
   defp escape_html(text) when is_binary(text) do

@@ -28,7 +28,7 @@ defmodule ShotElixirWeb.NotionOAuthController do
       end
 
     if user_id do
-      case Campaigns.get_campaign(campaign_id) do
+      case Campaigns.get_campaign_basic(campaign_id) do
         %Campaigns.Campaign{user_id: ^user_id} ->
           client_id =
             fetch_notion_oauth_config_value!(
@@ -44,14 +44,16 @@ defmodule ShotElixirWeb.NotionOAuthController do
               "Notion OAuth redirect_uri not configured"
             )
 
-          # State parameter to prevent CSRF and pass context
+          # Cryptographically signed state parameter (10-minute max_age) to prevent CSRF
           state =
-            Jason.encode!(%{
-              campaign_id: campaign_id,
-              user_id: user_id,
-              nonce: :crypto.strong_rand_bytes(16) |> Base.encode64()
-            })
-            |> Base.encode64()
+            Phoenix.Token.sign(
+              ShotElixirWeb.Endpoint,
+              "notion_oauth_state",
+              %{
+                "campaign_id" => campaign_id,
+                "user_id" => user_id
+              }
+            )
 
           params = %{
             client_id: client_id,
@@ -92,14 +94,16 @@ defmodule ShotElixirWeb.NotionOAuthController do
   Exchanges the temporary code for an access token and updates the campaign.
   """
   def callback(conn, %{"code" => code, "state" => encoded_state}) do
-    with {:ok, state_json} <- Base.decode64(encoded_state),
-         {:ok, state} <- Jason.decode(state_json),
-         %{
-           "campaign_id" => campaign_id,
-           "user_id" => user_id
-         } = state,
+    with {:ok, %{"campaign_id" => campaign_id, "user_id" => user_id}} <-
+           Phoenix.Token.verify(
+             ShotElixirWeb.Endpoint,
+             "notion_oauth_state",
+             encoded_state,
+             max_age: 600
+           ),
          # Verify campaign ownership again
-         %Campaigns.Campaign{user_id: ^user_id} = campaign <- Campaigns.get_campaign(campaign_id),
+         %Campaigns.Campaign{user_id: ^user_id} = campaign <-
+           Campaigns.get_campaign_basic(campaign_id),
          {:ok, token_data} <- exchange_code_for_token(code) do
       # Update campaign with Notion credentials
       update_params = %{

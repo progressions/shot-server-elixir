@@ -19,7 +19,7 @@ defmodule ShotElixirWeb.Api.V2.UserController do
           :admin
 
         current_user.gamemaster && params["campaign_id"] ->
-          case Campaigns.get_campaign(params["campaign_id"]) do
+          case Campaigns.get_campaign_basic(params["campaign_id"]) do
             nil ->
               :forbidden
 
@@ -184,7 +184,7 @@ defmodule ShotElixirWeb.Api.V2.UserController do
     if conn.halted do
       conn
     else
-      case Accounts.create_user(parsed_params) do
+      case Accounts.register_user(parsed_params) do
         {:ok, user} ->
           # Generate and persist confirmation token
           {:ok, user} = Accounts.generate_confirmation_token(user)
@@ -299,7 +299,7 @@ defmodule ShotElixirWeb.Api.V2.UserController do
       final_params =
         Map.put(parsed_params, "gamemaster", Map.get(parsed_params, "gamemaster", false))
 
-      case Accounts.create_user(final_params) do
+      case Accounts.register_user(final_params) do
         {:ok, user} ->
           # Generate and persist confirmation token
           {:ok, user} = Accounts.generate_confirmation_token(user)
@@ -430,7 +430,10 @@ defmodule ShotElixirWeb.Api.V2.UserController do
                   # Reload user to get fresh data after image attachment
                   current_user = Accounts.get_user(current_user.id)
                   # Continue with user update
-                  case Accounts.update_user(current_user, parsed_params) do
+                  case Accounts.update_user(current_user, parsed_params,
+                         admin: false,
+                         actor: current_user
+                       ) do
                     {:ok, updated_user} ->
                       # update_user now returns user with preloaded associations via broadcast_user_update
                       {:ok, token, _claims} = Guardian.encode_and_sign(updated_user)
@@ -462,7 +465,10 @@ defmodule ShotElixirWeb.Api.V2.UserController do
 
         _ ->
           # No image uploaded, proceed with normal update
-          case Accounts.update_user(current_user, parsed_params) do
+          case Accounts.update_user(current_user, parsed_params,
+                 admin: false,
+                 actor: current_user
+               ) do
             {:ok, updated_user} ->
               # update_user now returns user with preloaded associations via broadcast_user_update
               {:ok, token, _claims} = Guardian.encode_and_sign(updated_user)
@@ -742,7 +748,12 @@ defmodule ShotElixirWeb.Api.V2.UserController do
     if conn.halted do
       conn
     else
-      case Accounts.update_user(user, parsed_params) do
+      current_user = Guardian.Plug.current_resource(conn)
+
+      case Accounts.update_user(user, parsed_params,
+             admin: current_user != nil and current_user.admin == true,
+             actor: current_user || user
+           ) do
         {:ok, updated_user} ->
           # update_user now returns user with preloaded associations via broadcast_user_update
           {:ok, token, _claims} = Guardian.encode_and_sign(updated_user)

@@ -101,6 +101,7 @@ defmodule ShotElixirWeb.Endpoint do
     parsers: [:urlencoded, :multipart, :json],
     pass: ["*/*"],
     length: 50_000_000,
+    body_reader: {ShotElixirWeb.Plugs.CacheBodyReader, :read_body, []},
     json_decoder: Phoenix.json_library()
 
   plug Plug.MethodOverride

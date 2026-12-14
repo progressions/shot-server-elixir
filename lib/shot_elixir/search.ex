@@ -25,6 +25,8 @@ defmodule ShotElixir.Search do
 
   @default_limit_per_type 5
   @search_timeout_ms 5000
+  # Cap concurrent DB queries per search so a single request cannot saturate the Ecto pool
+  @max_search_concurrency 3
 
   # Maps entity type atoms to their schema modules and preloads
   @searchable_schemas %{
@@ -71,15 +73,20 @@ defmodule ShotElixir.Search do
 
     results =
       @searchable_schemas
-      |> Enum.map(fn {type, {schema, preloads}} ->
-        Task.async(fn ->
+      |> Task.async_stream(
+        fn {type, {schema, preloads}} ->
           {type,
            search_schema(schema, campaign_id, search_term, name_match_term, limit, preloads)}
-        end)
+        end,
+        max_concurrency: @max_search_concurrency,
+        timeout: @search_timeout_ms,
+        on_timeout: :kill_task,
+        ordered: false
+      )
+      |> Enum.reduce(%{}, fn
+        {:ok, {type, [_ | _] = items}}, acc -> Map.put(acc, type, items)
+        _, acc -> acc
       end)
-      |> Task.await_many(@search_timeout_ms)
-      |> Enum.filter(fn {_type, results} -> length(results) > 0 end)
-      |> Map.new()
 
     total_count =
       results

@@ -10,12 +10,24 @@ defmodule ShotElixir.Services.ChaseActionService do
   # These chase metrics should be additive (add to existing value, not replace)
   @additive_fields ["Chase Points", "Condition Points"]
 
-  def apply_chase_action(%Fight{} = fight, vehicle_updates) do
+  def apply_chase_action(%Fight{} = fight, vehicle_updates, opts \\ []) do
+    should_broadcast = Keyword.get(opts, :broadcast, true)
     Logger.info("Applying chase action for fight #{fight.id}")
 
     Repo.transaction(fn ->
-      # Enrich updates with vehicle names for the event details
-      enriched_updates = enrich_vehicle_updates(vehicle_updates)
+      # Batch-fetch vehicles once for both event enrichment and updates
+      vehicle_ids =
+        vehicle_updates
+        |> Enum.map(fn update -> update["vehicle_id"] || update["id"] end)
+        |> Enum.reject(&is_nil/1)
+        |> Enum.uniq()
+
+      vehicles_map =
+        vehicle_ids
+        |> Vehicles.list_vehicles_by_ids()
+        |> Map.new(fn v -> {v.id, v} end)
+
+      enriched_updates = enrich_vehicle_updates(vehicle_updates, vehicles_map)
 
       # Record the event with enriched details
       case Fights.create_fight_event(
@@ -31,32 +43,20 @@ defmodule ShotElixir.Services.ChaseActionService do
         {:error, reason} -> Repo.rollback(reason)
       end
 
-      # Apply updates
-      case apply_updates(fight, vehicle_updates) do
+      # Apply updates using the already-fetched vehicles_map
+      case apply_updates(fight, vehicle_updates, vehicles_map) do
         :ok -> fight
         {:error, reason} -> Repo.rollback(reason)
       end
     end)
     |> case do
-      {:ok, fight} -> Fights.touch_fight(fight)
+      {:ok, fight} -> Fights.touch_fight(fight, broadcast: should_broadcast)
       error -> error
     end
   end
 
-  # Enrich vehicle updates with vehicle names for event details
-  # Fetches all vehicles in a single query to avoid N+1 query issues
-  defp enrich_vehicle_updates(vehicle_updates) do
-    # Collect all vehicle IDs
-    vehicle_ids =
-      vehicle_updates
-      |> Enum.map(fn update -> update["vehicle_id"] || update["id"] end)
-      |> Enum.reject(&is_nil/1)
-
-    # Fetch all vehicles in a single query
-    vehicles = Vehicles.list_vehicles_by_ids(vehicle_ids)
-    vehicles_map = Map.new(vehicles, fn v -> {v.id, v} end)
-
-    # Enrich each update with the vehicle name
+  # Enrich vehicle updates with vehicle names from already-fetched vehicles_map
+  defp enrich_vehicle_updates(vehicle_updates, vehicles_map) do
     Enum.map(vehicle_updates, fn update ->
       vehicle_id = update["vehicle_id"] || update["id"]
 
@@ -70,12 +70,12 @@ defmodule ShotElixir.Services.ChaseActionService do
     end)
   end
 
-  defp apply_updates(fight, vehicle_updates) do
+  defp apply_updates(fight, vehicle_updates, vehicles_map) do
     Enum.reduce_while(vehicle_updates, :ok, fn update, _ ->
       vehicle_id = update["vehicle_id"] || update["id"]
 
       if vehicle_id do
-        vehicle = Vehicles.get_vehicle(vehicle_id)
+        vehicle = Map.get(vehicles_map, vehicle_id) || Vehicles.get_vehicle(vehicle_id)
 
         if vehicle do
           # Build merged action_values including Position if provided
@@ -224,7 +224,7 @@ defmodule ShotElixir.Services.ChaseActionService do
       shot = Repo.get(Shot, driver_shot_id)
 
       if shot && shot.fight_id == fight.id do
-        case Fights.act_shot(shot, shot_cost) do
+        case Fights.act_shot(shot, shot_cost, broadcast: false) do
           {:ok, _updated_shot} ->
             Logger.info("Successfully spent #{shot_cost} shots for driver shot #{driver_shot_id}")
             :ok

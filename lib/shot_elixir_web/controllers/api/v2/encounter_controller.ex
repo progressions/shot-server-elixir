@@ -6,6 +6,7 @@ defmodule ShotElixirWeb.Api.V2.EncounterController do
   alias ShotElixir.Campaigns
   alias ShotElixir.Guardian
   alias ShotElixir.Repo
+  require Ecto.Query
   alias ShotElixir.Services.CombatActionService
   alias ShotElixir.Services.{BoostService, UpCheckService, ChaseActionService}
   alias ShotElixir.Discord.Notifications
@@ -19,7 +20,7 @@ defmodule ShotElixirWeb.Api.V2.EncounterController do
     current_user = Guardian.Plug.current_resource(conn)
 
     if current_user.current_campaign_id do
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:not_found)
@@ -35,19 +36,7 @@ defmodule ShotElixirWeb.Api.V2.EncounterController do
 
               fight ->
                 if fight.campaign_id == current_user.current_campaign_id do
-                  # Preload all necessary associations for encounter serialization
-                  fight_with_associations =
-                    ShotElixir.Repo.preload(fight, [
-                      :chase_relationships,
-                      shots: [
-                        :character,
-                        :vehicle,
-                        :character_effects,
-                        :location_ref,
-                        character: [:faction, :character_schticks, :carries, :user],
-                        vehicle: [:faction]
-                      ]
-                    ])
+                  fight_with_associations = preload_encounter_associations(fight)
 
                   conn
                   |> put_view(ShotElixirWeb.Api.V2.EncounterView)
@@ -80,10 +69,18 @@ defmodule ShotElixirWeb.Api.V2.EncounterController do
       case get_fight(fight_id, current_user.current_campaign_id) do
         {:ok, fight} ->
           if authorize_campaign_modification(fight.campaign_id, current_user) do
-            # Save action_id to Fight if provided
-            if params["action_id"] do
-              Fights.update_fight(fight, %{"action_id" => params["action_id"]})
-            end
+            # Save action_id to Fight if provided (defer broadcast until action completes)
+            fight =
+              if params["action_id"] do
+                case Fights.update_fight(fight, %{"action_id" => params["action_id"]},
+                       broadcast: false
+                     ) do
+                  {:ok, updated_fight} -> updated_fight
+                  _ -> fight
+                end
+              else
+                fight
+              end
 
             case Fights.get_shot(params["shot_id"]) do
               nil ->
@@ -101,43 +98,35 @@ defmodule ShotElixirWeb.Api.V2.EncounterController do
                   entity = shot.character || shot.vehicle
                   entity_name = (entity && entity.name) || "Unknown"
 
-                  # Update fight timestamp
-                  Fights.touch_fight(fight)
+                  # Update fight timestamp without triggering an intermediate full-fight broadcast
+                  Fights.touch_fight(fight, broadcast: false)
 
-                  # Process the action
-                  case Fights.act_shot(shot, shot_cost) do
+                  # Process the action (defer broadcast until event is also persisted)
+                  case Fights.act_shot(shot, shot_cost, broadcast: false) do
                     {:ok, _updated_shot} ->
-                      # Create fight event for the movement
-                      case Fights.create_fight_event(%{
-                             "fight_id" => fight.id,
-                             "event_type" => "movement",
-                             "description" => "#{entity_name} spent #{shot_cost} shot(s)",
-                             "details" => %{
-                               "shot_cost" => shot_cost,
-                               "shot_id" => shot.id,
-                               "entity_name" => entity_name
-                             }
-                           }) do
+                      # Create fight event for the movement (defer broadcast to single encounter broadcast below)
+                      case Fights.create_fight_event(
+                             %{
+                               "fight_id" => fight.id,
+                               "event_type" => "movement",
+                               "description" => "#{entity_name} spent #{shot_cost} shot(s)",
+                               "details" => %{
+                                 "shot_cost" => shot_cost,
+                                 "shot_id" => shot.id,
+                                 "entity_name" => entity_name
+                               }
+                             },
+                             broadcast: false
+                           ) do
                         {:ok, _event} ->
                           Logger.info(
                             "#{entity_name} spent #{shot_cost} shot(s) in fight #{fight.id}"
                           )
 
                           # Return updated encounter with all associations
-                          fight_with_associations =
-                            ShotElixir.Repo.preload(fight, [
-                              :chase_relationships,
-                              shots: [
-                                :character,
-                                :vehicle,
-                                :character_effects,
-                                :location_ref,
-                                character: [:faction, :character_schticks, :carries, :user],
-                                vehicle: [:faction]
-                              ]
-                            ])
+                          fight_with_associations = preload_encounter_associations(fight)
 
-                          # Broadcast encounter update to all connected clients
+                          # Broadcast encounter update once to all connected clients
                           CampaignChannel.broadcast_encounter_update(
                             fight.campaign_id,
                             fight_with_associations
@@ -201,30 +190,28 @@ defmodule ShotElixirWeb.Api.V2.EncounterController do
             )
 
             try do
-              # Process shots in transaction
+              # Batch-fetch all shots in a single query and update without per-shot broadcasts
+              shot_ids = shots_data |> Enum.map(& &1["id"]) |> Enum.reject(&is_nil/1)
+
               Repo.transaction(fn ->
+                shots_by_id =
+                  ShotElixir.Fights.Shot
+                  |> Ecto.Query.where([s], s.id in ^shot_ids)
+                  |> Repo.all()
+                  |> Map.new(&{&1.id, &1})
+
                 Enum.each(shots_data, fn shot_data ->
-                  case Fights.get_shot(shot_data["id"]) do
+                  case Map.get(shots_by_id, shot_data["id"]) do
                     nil ->
                       Repo.rollback("Shot #{shot_data["id"]} not found")
 
                     shot ->
                       if shot.fight_id == fight.id do
-                        # Preload associations to get entity name safely
-                        shot_with_entity = Repo.preload(shot, [:character, :vehicle])
-
-                        case Fights.update_shot(shot, %{"shot" => shot_data["shot"]}) do
+                        case Fights.update_shot(shot, %{"shot" => shot_data["shot"]},
+                               broadcast: false
+                             ) do
                           {:ok, _updated_shot} ->
-                            entity_name =
-                              cond do
-                                shot_with_entity.character -> shot_with_entity.character.name
-                                shot_with_entity.vehicle -> shot_with_entity.vehicle.name
-                                true -> "Unknown"
-                              end
-
-                            Logger.info(
-                              "  Updated shot #{shot.id}: #{entity_name} to shot #{shot_data["shot"]}"
-                            )
+                            Logger.debug("Updated shot #{shot.id} to shot #{shot_data["shot"]}")
 
                           {:error, changeset} ->
                             Repo.rollback(
@@ -241,21 +228,9 @@ defmodule ShotElixirWeb.Api.V2.EncounterController do
               # Reload fight from database to get fresh shot data after updates
               case get_fight(fight.id, current_user.current_campaign_id) do
                 {:ok, fresh_fight} ->
-                  # Return updated encounter with all associations
-                  fight_with_associations =
-                    ShotElixir.Repo.preload(fresh_fight, [
-                      :chase_relationships,
-                      shots: [
-                        :character,
-                        :vehicle,
-                        :character_effects,
-                        :location_ref,
-                        character: [:faction, :character_schticks, :carries, :user],
-                        vehicle: [:faction]
-                      ]
-                    ])
+                  fight_with_associations = preload_encounter_associations(fresh_fight)
 
-                  # Broadcast encounter update to all connected clients
+                  # Broadcast encounter update once to all connected clients
                   CampaignChannel.broadcast_encounter_update(
                     fresh_fight.campaign_id,
                     fight_with_associations
@@ -315,7 +290,7 @@ defmodule ShotElixirWeb.Api.V2.EncounterController do
                   "boost" ->
                     Logger.info("💪 BOOST ACTION: Processing boost for fight #{fight.id}")
 
-                    case BoostService.apply_boost(fight, params) do
+                    case BoostService.apply_boost(fight, params, broadcast: false) do
                       {:ok, updated_fight} ->
                         updated_fight
 
@@ -327,7 +302,7 @@ defmodule ShotElixirWeb.Api.V2.EncounterController do
                   "up_check" ->
                     Logger.info("🎲 UP CHECK ACTION: Processing Up Check for fight #{fight.id}")
 
-                    case UpCheckService.apply_up_check(fight, params) do
+                    case UpCheckService.apply_up_check(fight, params, broadcast: false) do
                       {:ok, updated_fight} ->
                         updated_fight
 
@@ -343,7 +318,9 @@ defmodule ShotElixirWeb.Api.V2.EncounterController do
                       "🔄 BATCHED COMBAT: Applying #{length(character_updates)} character updates to fight #{fight.id}"
                     )
 
-                    case CombatActionService.apply_combat_action(fight, character_updates) do
+                    case CombatActionService.apply_combat_action(fight, character_updates,
+                           broadcast: false
+                         ) do
                       {:ok, updated_fight} ->
                         Logger.info("✅ Combat action applied successfully")
                         updated_fight
@@ -355,18 +332,7 @@ defmodule ShotElixirWeb.Api.V2.EncounterController do
                 end
 
               # Return updated encounter with all associations
-              fight_with_associations =
-                ShotElixir.Repo.preload(result, [
-                  :chase_relationships,
-                  shots: [
-                    :character,
-                    :vehicle,
-                    :character_effects,
-                    :location_ref,
-                    character: [:faction, :character_schticks, :carries, :user],
-                    vehicle: [:faction]
-                  ]
-                ])
+              fight_with_associations = preload_encounter_associations(result)
 
               # Broadcast encounter update to all connected clients
               CampaignChannel.broadcast_encounter_update(
@@ -423,7 +389,9 @@ defmodule ShotElixirWeb.Api.V2.EncounterController do
               )
 
               result =
-                case ChaseActionService.apply_chase_action(fight, vehicle_updates) do
+                case ChaseActionService.apply_chase_action(fight, vehicle_updates,
+                       broadcast: false
+                     ) do
                   {:ok, updated_fight} ->
                     updated_fight
 
@@ -433,18 +401,7 @@ defmodule ShotElixirWeb.Api.V2.EncounterController do
                 end
 
               # Return updated encounter with all associations
-              fight_with_associations =
-                ShotElixir.Repo.preload(result, [
-                  :chase_relationships,
-                  shots: [
-                    :character,
-                    :vehicle,
-                    :character_effects,
-                    :location_ref,
-                    character: [:faction, :character_schticks, :carries, :user],
-                    vehicle: [:faction]
-                  ]
-                ])
+              fight_with_associations = preload_encounter_associations(result)
 
               # Broadcast encounter update to all connected clients
               CampaignChannel.broadcast_encounter_update(
@@ -485,14 +442,30 @@ defmodule ShotElixirWeb.Api.V2.EncounterController do
   end
 
   # Private helper functions
+  defp preload_encounter_associations(fight) do
+    ShotElixir.Repo.preload(
+      fight,
+      [
+        :effects,
+        :chase_relationships,
+        shots: [
+          :character_effects,
+          :location_ref,
+          character: [:faction, :character_schticks, :carries, :user],
+          vehicle: [:faction]
+        ]
+      ],
+      force: true
+    )
+  end
+
   defp authorize_campaign_access(campaign, user) do
     campaign.user_id == user.id || user.admin ||
-      (user.gamemaster && Campaigns.is_member?(campaign.id, user.id)) ||
       Campaigns.is_member?(campaign.id, user.id)
   end
 
   defp authorize_campaign_modification(campaign_id, user) do
-    case Campaigns.get_campaign(campaign_id) do
+    case Campaigns.get_campaign_basic(campaign_id) do
       nil ->
         false
 

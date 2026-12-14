@@ -21,7 +21,7 @@ defmodule ShotElixirWeb.Api.V2.EffectController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with %{} = fight <- Fights.get_fight(fight_id),
-         %{} = campaign <- Campaigns.get_campaign(fight.campaign_id),
+         %{} = campaign <- Campaigns.get_campaign_basic(fight.campaign_id),
          :ok <- authorize_fight_access(campaign, current_user) do
       effects = Effects.list_effects_for_fight(fight_id)
       render(conn, "index.json", effects: effects)
@@ -44,7 +44,7 @@ defmodule ShotElixirWeb.Api.V2.EffectController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with %{} = fight <- Fights.get_fight(fight_id),
-         %{} = _campaign <- Campaigns.get_campaign(fight.campaign_id),
+         %{} = _campaign <- Campaigns.get_campaign_basic(fight.campaign_id),
          :ok <- authorize_fight_edit(fight, current_user) do
       # Add fight_id and user_id to params
       effect_params =
@@ -96,7 +96,7 @@ defmodule ShotElixirWeb.Api.V2.EffectController do
     sanitized_params = Map.drop(effect_params, ["fight_id", "user_id"])
 
     with %{} = fight <- Fights.get_fight(fight_id),
-         %{} = _campaign <- Campaigns.get_campaign(fight.campaign_id),
+         %{} = _campaign <- Campaigns.get_campaign_basic(fight.campaign_id),
          :ok <- authorize_fight_edit(fight, current_user),
          %{} = effect <- Effects.get_effect_for_fight(fight_id, id) do
       case Effects.update_effect(effect, sanitized_params) do
@@ -137,7 +137,7 @@ defmodule ShotElixirWeb.Api.V2.EffectController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with %{} = fight <- Fights.get_fight(fight_id),
-         %{} = _campaign <- Campaigns.get_campaign(fight.campaign_id),
+         %{} = _campaign <- Campaigns.get_campaign_basic(fight.campaign_id),
          :ok <- authorize_fight_edit(fight, current_user),
          %{} = effect <- Effects.get_effect_for_fight(fight_id, id),
          {:ok, _deleted} <- Effects.delete_effect(effect) do
@@ -183,7 +183,7 @@ defmodule ShotElixirWeb.Api.V2.EffectController do
   end
 
   defp authorize_fight_edit(fight, user) do
-    campaign = Campaigns.get_campaign(fight.campaign_id)
+    campaign = Campaigns.get_campaign_basic(fight.campaign_id)
 
     cond do
       campaign.user_id == user.id -> :ok

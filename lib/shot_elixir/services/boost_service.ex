@@ -15,7 +15,8 @@ defmodule ShotElixir.Services.BoostService do
     "defense" => %{base: 3, fortune: 5}
   }
 
-  def apply_boost(%Fight{} = fight, params) do
+  def apply_boost(%Fight{} = fight, params, opts \\ []) do
+    should_broadcast = Keyword.get(opts, :broadcast, true)
     Logger.info("Applying boost for fight #{fight.id}")
 
     Repo.transaction(fn ->
@@ -37,10 +38,10 @@ defmodule ShotElixir.Services.BoostService do
           Repo.rollback("Insufficient Fortune")
         end
 
-        # Deduct shots
+        # Deduct shots (defer broadcast until transaction commits)
         new_shot = (booster_shot.shot || 0) - @boost_cost
 
-        case Fights.update_shot(booster_shot, %{shot: new_shot}) do
+        case Fights.update_shot(booster_shot, %{shot: new_shot}, broadcast: false) do
           {:ok, _} -> :ok
           {:error, reason} -> Repo.rollback(reason)
         end
@@ -50,9 +51,11 @@ defmodule ShotElixir.Services.BoostService do
           current_values = booster.action_values || %{}
           updated_values = Map.put(current_values, "Fortune", current_fortune - 1)
 
-          case Characters.update_character(booster, %{
-                 "action_values" => updated_values
-               }) do
+          case Characters.update_character(
+                 booster,
+                 %{"action_values" => updated_values},
+                 broadcast: false
+               ) do
             {:ok, _} -> :ok
             {:error, reason} -> Repo.rollback(reason)
           end
@@ -68,7 +71,10 @@ defmodule ShotElixir.Services.BoostService do
 
         action_value =
           if boost_type == "attack" do
-            get_av(target, "MainAttack") || "Guns"
+            case get_av(target, "MainAttack") do
+              0 -> "Guns"
+              val -> val
+            end
           else
             "Defense"
           end
@@ -111,11 +117,10 @@ defmodule ShotElixir.Services.BoostService do
         end
       else
         {:error, reason} -> Repo.rollback(reason)
-        nil -> Repo.rollback("Missing parameters or resources")
       end
     end)
     |> case do
-      {:ok, fight} -> Fights.touch_fight(fight)
+      {:ok, fight} -> Fights.touch_fight(fight, broadcast: should_broadcast)
       error -> error
     end
   end

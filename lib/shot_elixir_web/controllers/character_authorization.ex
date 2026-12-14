@@ -10,7 +10,7 @@ defmodule ShotElixirWeb.CharacterAuthorization do
   Returns :ok if the user can view the character, otherwise {:error, :not_found}.
   """
   def authorize_character_access(character, user) do
-    campaign = Campaigns.get_campaign(character.campaign_id)
+    campaign = Campaigns.get_campaign_basic(character.campaign_id)
 
     cond do
       campaign.user_id == user.id -> :ok
@@ -28,7 +28,7 @@ defmodule ShotElixirWeb.CharacterAuthorization do
   or {:error, :not_found} if they cannot access the character at all.
   """
   def authorize_character_edit(character, user) do
-    campaign = Campaigns.get_campaign(character.campaign_id)
+    campaign = Campaigns.get_campaign_basic(character.campaign_id)
 
     cond do
       campaign.user_id == user.id -> :ok

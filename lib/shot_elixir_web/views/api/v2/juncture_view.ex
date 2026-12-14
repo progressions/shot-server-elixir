@@ -187,6 +187,4 @@ defmodule ShotElixirWeb.Api.V2.JunctureView do
         url
     end
   end
-
-  defp get_image_url(_), do: nil
 end

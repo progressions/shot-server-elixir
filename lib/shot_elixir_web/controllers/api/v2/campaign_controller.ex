@@ -74,7 +74,7 @@ defmodule ShotElixirWeb.Api.V2.CampaignController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with :ok <- authorize_gamemaster_or_admin(current_user),
-         %Campaign{} = campaign <- Campaigns.get_campaign(id),
+         %Campaign{} = campaign <- Campaigns.get_campaign_basic(id),
          :ok <- authorize_campaign_owner(campaign, current_user) do
       # Handle JSON string parameters for Rails compatibility
       parsed_params = parse_json_params(campaign_params)
@@ -109,7 +109,7 @@ defmodule ShotElixirWeb.Api.V2.CampaignController do
     current_user = Guardian.Plug.current_resource(conn)
 
     with :ok <- authorize_gamemaster_or_admin(current_user),
-         %Campaign{} = campaign <- Campaigns.get_campaign(id),
+         %Campaign{} = campaign <- Campaigns.get_campaign_basic(id),
          :ok <- authorize_campaign_owner(campaign, current_user) do
       # Check if trying to delete current campaign
       if campaign.id == current_user.current_campaign_id do
@@ -193,7 +193,7 @@ defmodule ShotElixirWeb.Api.V2.CampaignController do
   def current_fight(conn, %{"campaign_id" => id}) do
     current_user = Guardian.Plug.current_resource(conn)
 
-    with %Campaign{} = campaign <- Campaigns.get_campaign(id),
+    with %Campaign{} = campaign <- Campaigns.get_campaign_basic(id),
          :ok <- authorize_campaign_access(campaign, current_user) do
       # Get the most recent ongoing fight for the campaign
       # Filter for fights that are started but not ended (ongoing)
@@ -236,9 +236,9 @@ defmodule ShotElixirWeb.Api.V2.CampaignController do
   def add_member(conn, %{"campaign_id" => id, "user_id" => user_id}) do
     current_user = Guardian.Plug.current_resource(conn)
 
-    with %Campaign{} = campaign <- Campaigns.get_campaign(id),
+    with %Campaign{} = campaign <- Campaigns.get_campaign_basic(id),
          :ok <- authorize_campaign_owner(campaign, current_user),
-         %ShotElixir.Accounts.User{} = user <- ShotElixir.Accounts.get_user(user_id),
+         %ShotElixir.Accounts.User{} = user <- ShotElixir.Accounts.get_user_basic(user_id),
          {:ok, membership} <- Campaigns.add_member(campaign, user) do
       # Queue joined campaign email
       %{
@@ -271,9 +271,9 @@ defmodule ShotElixirWeb.Api.V2.CampaignController do
   def remove_member(conn, %{"campaign_id" => id, "user_id" => user_id}) do
     current_user = Guardian.Plug.current_resource(conn)
 
-    with %Campaign{} = campaign <- Campaigns.get_campaign(id),
+    with %Campaign{} = campaign <- Campaigns.get_campaign_basic(id),
          :ok <- authorize_campaign_owner(campaign, current_user),
-         %ShotElixir.Accounts.User{} = user <- ShotElixir.Accounts.get_user(user_id),
+         %ShotElixir.Accounts.User{} = user <- ShotElixir.Accounts.get_user_basic(user_id),
          {_count, _} <- Campaigns.remove_member(campaign, user) do
       # Queue removed from campaign email
       %{
@@ -298,7 +298,7 @@ defmodule ShotElixirWeb.Api.V2.CampaignController do
   def generate_batch_images(conn, %{"campaign_id" => id}) do
     current_user = Guardian.Plug.current_resource(conn)
 
-    with %Campaign{} = campaign <- Campaigns.get_campaign(id),
+    with %Campaign{} = campaign <- Campaigns.get_campaign_basic(id),
          :ok <- authorize_campaign_owner(campaign, current_user),
          {:ok, total} <- BatchImageGenerationService.start_batch_generation(id) do
       conn
@@ -428,8 +428,7 @@ defmodule ShotElixirWeb.Api.V2.CampaignController do
   end
 
   defp member_of_campaign?(campaign, user) do
-    campaigns = Campaigns.get_user_campaigns(user.id)
-    Enum.any?(campaigns, fn c -> c.id == campaign.id end)
+    Campaigns.is_member?(campaign.id, user.id)
   end
 
   # Handle JSON string parameters for Rails compatibility

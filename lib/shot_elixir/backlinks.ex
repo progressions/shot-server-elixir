@@ -59,11 +59,12 @@ defmodule ShotElixir.Backlinks do
     from e in schema,
       where: e.campaign_id == ^campaign_id,
       where: ^active_filter,
-      # jsonb array containment-style lookup that can use a GIN index on mentions
+      # Use JSONB containment (@>) so PostgreSQL can use the *_mentions_gin_index GIN indexes
       where:
         fragment(
-          "? \\? ?",
-          fragment("COALESCE(? -> ?, '[]'::jsonb)", e.mentions, ^target_type),
+          "? @> jsonb_build_object(?::text, jsonb_build_array(?::text))",
+          e.mentions,
+          ^target_type,
           ^target_id
         ),
       select: %{

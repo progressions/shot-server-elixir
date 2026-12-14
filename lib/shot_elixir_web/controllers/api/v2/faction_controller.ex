@@ -18,7 +18,7 @@ defmodule ShotElixirWeb.Api.V2.FactionController do
 
     if current_user.current_campaign_id do
       # Verify user has access to campaign
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:not_found)
@@ -75,7 +75,7 @@ defmodule ShotElixirWeb.Api.V2.FactionController do
 
       faction ->
         # Check campaign access
-        case Campaigns.get_campaign(faction.campaign_id) do
+        case Campaigns.get_campaign_basic(faction.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -136,7 +136,7 @@ defmodule ShotElixirWeb.Api.V2.FactionController do
       faction_params = Map.put(parsed_params, "campaign_id", current_user.current_campaign_id)
 
       # Verify campaign access
-      case Campaigns.get_campaign(current_user.current_campaign_id) do
+      case Campaigns.get_campaign_basic(current_user.current_campaign_id) do
         nil ->
           conn
           |> put_status(:unprocessable_entity)
@@ -212,7 +212,7 @@ defmodule ShotElixirWeb.Api.V2.FactionController do
 
       faction ->
         # Check campaign access
-        case Campaigns.get_campaign(faction.campaign_id) do
+        case Campaigns.get_campaign_basic(faction.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -327,7 +327,7 @@ defmodule ShotElixirWeb.Api.V2.FactionController do
 
       faction ->
         # Check campaign access
-        case Campaigns.get_campaign(faction.campaign_id) do
+        case Campaigns.get_campaign_basic(faction.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -365,7 +365,7 @@ defmodule ShotElixirWeb.Api.V2.FactionController do
 
       faction ->
         # Check campaign access
-        case Campaigns.get_campaign(faction.campaign_id) do
+        case Campaigns.get_campaign_basic(faction.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -405,7 +405,7 @@ defmodule ShotElixirWeb.Api.V2.FactionController do
     with {:ok, campaign_id} <- ensure_campaign(current_user),
          %{} = faction <- Factions.get_faction(id),
          true <- faction.campaign_id == campaign_id,
-         campaign <- Campaigns.get_campaign(campaign_id),
+         campaign <- Campaigns.get_campaign_basic(campaign_id),
          true <- authorize_campaign_modification(campaign, current_user),
          {:ok, new_faction} <- Factions.duplicate_faction(faction) do
       conn
@@ -452,7 +452,7 @@ defmodule ShotElixirWeb.Api.V2.FactionController do
         |> json(%{error: "Faction not found"})
 
       faction ->
-        case Campaigns.get_campaign(faction.campaign_id) do
+        case Campaigns.get_campaign_basic(faction.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -508,7 +508,7 @@ defmodule ShotElixirWeb.Api.V2.FactionController do
         |> json(%{error: "Faction not found"})
 
       faction ->
-        case Campaigns.get_campaign(faction.campaign_id) do
+        case Campaigns.get_campaign_basic(faction.campaign_id) do
           nil ->
             conn
             |> put_status(:not_found)
@@ -541,7 +541,7 @@ defmodule ShotElixirWeb.Api.V2.FactionController do
         {:error, :not_found}
 
       faction ->
-        case Campaigns.get_campaign(faction.campaign_id) do
+        case Campaigns.get_campaign_basic(faction.campaign_id) do
           nil ->
             {:error, :not_found}
 
@@ -566,7 +566,6 @@ defmodule ShotElixirWeb.Api.V2.FactionController do
 
   defp authorize_campaign_access(campaign, user) do
     campaign.user_id == user.id || user.admin ||
-      (user.gamemaster && Campaigns.is_member?(campaign.id, user.id)) ||
       Campaigns.is_member?(campaign.id, user.id)
   end
 

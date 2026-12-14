@@ -13,8 +13,6 @@ defmodule ShotElixirWeb.Api.V2.PlayerViewTokenController do
 
   action_fallback ShotElixirWeb.FallbackController
 
-  @frontend_url Application.compile_env(:shot_elixir, :frontend_url, "https://chiwar.net")
-
   # GET /api/v2/encounters/:encounter_id/player_tokens
   # Lists valid (unexpired, unused) tokens for the encounter
   # Requires authentication and GM access
@@ -123,7 +121,7 @@ defmodule ShotElixirWeb.Api.V2.PlayerViewTokenController do
   end
 
   defp get_campaign_with_gm_access(campaign_id, user) do
-    case Campaigns.get_campaign(campaign_id) do
+    case Campaigns.get_campaign_basic(campaign_id) do
       nil ->
         {:error, :not_found, "Campaign not found"}
 
@@ -163,6 +161,6 @@ defmodule ShotElixirWeb.Api.V2.PlayerViewTokenController do
   end
 
   defp frontend_url do
-    Application.get_env(:shot_elixir, :frontend_url, @frontend_url)
+    Application.get_env(:shot_elixir, :frontend_url, "https://chiwar.net")
   end
 end

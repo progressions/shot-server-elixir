@@ -14,9 +14,6 @@ config :shot_elixir,
 # Configure Phoenix.Template to use HEEx engine for .heex templates
 config :phoenix, :template_engines, heex: Phoenix.LiveView.HTMLEngine
 
-# Configure Phoenix.Template to use HEEx engine for .heex templates
-config :phoenix, :template_engines, heex: Phoenix.LiveView.HTMLEngine
-
 # Configure Ecto for UUID primary keys and Rails compatibility
 # Use separate migration table to avoid conflicts with Rails schema_migrations
 config :shot_elixir, ShotElixir.Repo,
@@ -43,19 +40,15 @@ config :logger, :default_formatter,
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
-# Guardian configuration - must match Rails Devise JWT secret for compatibility
+# Guardian configuration (secret_key is configured per-environment in dev/test/runtime.exs)
 config :shot_elixir, ShotElixir.Guardian,
   issuer: "shot_server",
-  secret_key:
-    "d18f1ac82f1db45a11fea843b4b75941433f1a3eded1e7b77f375ced770ef5c7611bd20a3a65706b1913f755024791804071dff7a32a0131e67acbc3fe1746a5",
   allowed_algos: ["HS256", "HS512"],
   verify_issuer: false
 
-# ImageKit configuration
+# ImageKit configuration (credentials are loaded at runtime in config/runtime.exs)
 config :shot_elixir, :imagekit,
-  private_key: System.get_env("IMAGEKIT_PRIVATE_KEY"),
-  public_key: System.get_env("IMAGEKIT_PUBLIC_KEY"),
-  id: System.get_env("IMAGEKIT_ID") || "nvqgwnjgv",
+  id: "nvqgwnjgv",
   url_endpoint: "https://ik.imagekit.io/nvqgwnjgv",
   environment: config_env()
 
@@ -65,15 +58,6 @@ config :shot_elixir, :image_download, allowed_hosts: [~r/\.imagekit\.io$/]
 # Waffle configuration for file uploads
 config :waffle,
   storage: Waffle.Storage.Local
-
-# Cachex configuration for image URL caching
-config :shot_elixir, :cachex,
-  caches: [
-    image_cache: [
-      limit: 10_000,
-      ttl: :timer.hours(1)
-    ]
-  ]
 
 # Email configuration
 config :shot_elixir, ShotElixir.Mailer, adapter: Swoosh.Adapters.Local
@@ -103,6 +87,8 @@ config :shot_elixir, Oban,
        {"0 * * * *", ShotElixir.Workers.WebauthnChallengeCleanupWorker},
        # Clean up expired CLI authorization codes every hour
        {"0 * * * *", ShotElixir.Workers.CliAuthCodeCleanupWorker},
+       # Prune expired ETS rate limit entries every hour
+       {"0 * * * *", ShotElixir.Workers.RateLimitCleanupWorker},
        # Sync characters FROM Notion every 6 hours (at midnight, 6am, noon, 6pm)
        {"0 */6 * * *", ShotElixir.Workers.SyncCharactersFromNotionWorker},
        # Clean up orphaned images every 6 hours

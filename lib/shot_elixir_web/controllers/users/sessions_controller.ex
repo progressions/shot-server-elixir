@@ -44,9 +44,10 @@ defmodule ShotElixirWeb.Users.SessionsController do
         |> put_status(:unauthorized)
         |> json(%{error: "Not authenticated"})
 
-      _user ->
-        # In JWT strategy, we don't need server-side logout
-        # The client just removes the token
+      user ->
+        # Rotate JTI to revoke outstanding JWTs for this user
+        Accounts.revoke_user_tokens(user)
+
         conn
         |> put_status(:ok)
         |> json(%{message: "Signed out successfully"})

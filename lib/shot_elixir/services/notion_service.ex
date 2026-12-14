@@ -1211,8 +1211,6 @@ defmodule ShotElixir.Services.NotionService do
   end
 
   # Generic update function for any entity type
-  defp update_notion_page(%{notion_page_id: nil}, _opts), do: {:error, :no_page_id}
-
   defp update_notion_page(entity, %{entity_type: entity_type} = opts) do
     properties = opts.as_notion_fn.(entity)
     token = Map.get(opts, :token)

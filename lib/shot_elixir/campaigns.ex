@@ -39,6 +39,15 @@ defmodule ShotElixir.Campaigns do
     end
   end
 
+  @doc """
+  Lightweight campaign lookup without preloading user, members, image_positions,
+  or ActiveStorage image URLs. Intended for authorization and ownership checks.
+  """
+  def get_campaign_basic(id) do
+    id = Slug.extract_uuid(id)
+    Repo.get(Campaign, id)
+  end
+
   def get_user_campaigns(user_id) do
     query =
       from c in Campaign,
@@ -62,29 +71,19 @@ defmodule ShotElixir.Campaigns do
   end
 
   def list_user_campaigns(user_id, params \\ %{}, _current_user \\ nil) do
-    # Get pagination parameters - handle both string and integer params
-    per_page =
-      case params["per_page"] do
-        nil -> 15
-        value when is_integer(value) -> value
-        value when is_binary(value) -> String.to_integer(value)
-      end
-
-    page =
-      case params["page"] do
-        nil -> 1
-        value when is_integer(value) -> value
-        value when is_binary(value) -> String.to_integer(value)
-      end
+    # Get pagination parameters - handle both string and integer params, clamped safely
+    per_page = parse_positive_int(params["per_page"], 15, 100)
+    page = parse_positive_int(params["page"], 1, 10_000)
 
     offset = (page - 1) * per_page
 
-    # Base query for user's campaigns (both owned and member)
+    # Base query for user's campaigns (both owned and member); active/hidden filtering is
+    # handled below by apply_visibility_filter/2 so visibility=hidden works properly.
     query =
       from c in Campaign,
         left_join: cm in CampaignMembership,
         on: cm.campaign_id == c.id,
-        where: (c.user_id == ^user_id or cm.user_id == ^user_id) and c.active == true,
+        where: c.user_id == ^user_id or cm.user_id == ^user_id,
         group_by: c.id
 
     # Apply basic filters
@@ -143,7 +142,7 @@ defmodule ShotElixir.Campaigns do
       from c in Campaign,
         left_join: cm in CampaignMembership,
         on: cm.campaign_id == c.id,
-        where: (c.user_id == ^user_id or cm.user_id == ^user_id) and c.active == true,
+        where: c.user_id == ^user_id or cm.user_id == ^user_id,
         distinct: c.id
 
     # Apply same filters to count query
@@ -257,6 +256,21 @@ defmodule ShotElixir.Campaigns do
 
   defp parse_ids(ids_param) when is_list(ids_param), do: ids_param
   defp parse_ids(_), do: []
+
+  defp parse_positive_int(nil, default, _max), do: default
+
+  defp parse_positive_int(value, default, max) when is_integer(value) do
+    if value > 0, do: min(value, max), else: default
+  end
+
+  defp parse_positive_int(value, default, max) when is_binary(value) do
+    case Integer.parse(value) do
+      {parsed, ""} when parsed > 0 -> min(parsed, max)
+      _ -> default
+    end
+  end
+
+  defp parse_positive_int(_, default, _max), do: default
 
   defp apply_sorting(query, params) do
     sort = params["sort"] || "created_at"

@@ -16,9 +16,7 @@ defmodule ShotElixirWeb.CampaignChannel do
 
     case authorize_campaign_access(campaign_id, user) do
       :ok ->
-        # Subscribe to PubSub for this campaign to receive broadcasts
-        Phoenix.PubSub.subscribe(ShotElixir.PubSub, "campaign:#{campaign_id}")
-
+        # Phoenix Channels automatically subscribes this channel process to "campaign:#{campaign_id}"
         socket = assign(socket, :campaign_id, campaign_id)
         send(self(), :after_join)
 
@@ -46,50 +44,43 @@ defmodule ShotElixirWeb.CampaignChannel do
   # Channels clients can listen for specific event names.
   @impl true
   def handle_info({:solo_initiative, payload}, socket) do
-    Logger.info("📨 CampaignChannel: Solo initiative received")
-    Logger.info("Payload: #{inspect(payload)}")
+    Logger.debug(fn -> "📨 CampaignChannel: Solo initiative payload=#{inspect(payload)}" end)
 
     # Push to clients with the solo_initiative event
     push(socket, "message", %{solo_initiative: payload})
     push(socket, "solo_initiative", payload)
 
-    Logger.info("✅ Solo initiative pushed to socket")
     {:noreply, socket}
   end
 
   # Handle solo NPC action broadcasts from PubSub
   @impl true
   def handle_info({:solo_npc_action, payload}, socket) do
-    Logger.info("📨 CampaignChannel: Solo NPC action received")
-    Logger.info("Payload: #{inspect(payload)}")
+    Logger.debug(fn -> "📨 CampaignChannel: Solo NPC action payload=#{inspect(payload)}" end)
 
     # Push to clients with the solo_npc_action event
     push(socket, "message", %{solo_npc_action: payload})
     push(socket, "solo_npc_action", payload)
 
-    Logger.info("✅ Solo NPC action pushed to socket")
     {:noreply, socket}
   end
 
   # Handle solo player action broadcasts from PubSub
   @impl true
   def handle_info({:solo_player_action, payload}, socket) do
-    Logger.info("📨 CampaignChannel: Solo player action received")
-    Logger.info("Payload: #{inspect(payload)}")
+    Logger.debug(fn -> "📨 CampaignChannel: Solo player action payload=#{inspect(payload)}" end)
 
     # Push to clients with the solo_player_action event
     push(socket, "message", %{solo_player_action: payload})
     push(socket, "solo_player_action", payload)
 
-    Logger.info("✅ Solo player action pushed to socket")
     {:noreply, socket}
   end
 
   # Handle campaign broadcast messages from PubSub
   @impl true
   def handle_info({:campaign_broadcast, payload}, socket) do
-    Logger.info("📨 CampaignChannel: Pushing message to client")
-    Logger.info("Payload: #{inspect(payload)}")
+    Logger.debug(fn -> "📨 CampaignChannel: Pushing message payload=#{inspect(payload)}" end)
 
     # Push to both ActionCable and Phoenix Channels clients
     # ActionCable clients expect "message" event (no event name in received callback)
@@ -99,7 +90,6 @@ defmodule ShotElixirWeb.CampaignChannel do
     # For Phoenix Channels clients
     push(socket, "update", payload)
 
-    Logger.info("✅ Message pushed to socket")
     {:noreply, socket}
   end
 
@@ -151,7 +141,7 @@ defmodule ShotElixirWeb.CampaignChannel do
     # Validate UUID format first
     case Ecto.UUID.cast(campaign_id) do
       {:ok, _uuid} ->
-        case Campaigns.get_campaign(campaign_id) do
+        case Campaigns.get_campaign_basic(campaign_id) do
           nil ->
             {:error, "unauthorized"}
 
@@ -161,11 +151,11 @@ defmodule ShotElixirWeb.CampaignChannel do
               campaign.user_id == user.id ->
                 :ok
 
-              # Gamemasters and admins have access to all campaigns
-              user.gamemaster || user.admin ->
+              # Admins have access to all campaigns
+              user.admin ->
                 :ok
 
-              # Players have access to campaigns they're members of
+              # Campaign members (including co-GMs and players) have access
               Campaigns.is_campaign_member?(campaign_id, user.id) ->
                 :ok
 

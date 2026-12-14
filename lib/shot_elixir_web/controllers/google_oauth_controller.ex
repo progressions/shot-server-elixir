@@ -46,32 +46,48 @@ defmodule ShotElixirWeb.GoogleOAuthController do
   and replay attacks (valid for 10 minutes).
   """
   def authorize(conn, %{"user_id" => user_id}) do
-    case Ecto.UUID.cast(user_id) do
-      {:ok, valid_user_id} ->
-        state = generate_state(valid_user_id)
+    current_user = ShotElixir.Guardian.Plug.current_resource(conn)
 
-        params = %{
-          client_id: google_client_id(),
-          redirect_uri: callback_url(),
-          response_type: "code",
-          scope: Enum.join(@scopes, " "),
-          access_type: "offline",
-          prompt: "consent",
-          state: state
-        }
-
-        auth_url = "#{@google_auth_url}?#{URI.encode_query(params)}"
-
-        Logger.info("GoogleOAuth: Redirecting user #{valid_user_id} to Google OAuth")
-
-        redirect(conn, external: auth_url)
-
-      :error ->
-        Logger.warning("GoogleOAuth: Invalid UUID format for user_id: #{inspect(user_id)}")
-
+    cond do
+      is_nil(current_user) ->
         conn
-        |> put_status(:bad_request)
-        |> json(%{error: "user_id must be a valid UUID"})
+        |> put_status(:unauthorized)
+        |> json(%{error: "Authentication required"})
+
+      true ->
+        case Ecto.UUID.cast(user_id) do
+          {:ok, valid_user_id} ->
+            if current_user.id == valid_user_id or current_user.admin do
+              state = generate_state(valid_user_id)
+
+              params = %{
+                client_id: google_client_id(),
+                redirect_uri: callback_url(),
+                response_type: "code",
+                scope: Enum.join(@scopes, " "),
+                access_type: "offline",
+                prompt: "consent",
+                state: state
+              }
+
+              auth_url = "#{@google_auth_url}?#{URI.encode_query(params)}"
+
+              Logger.info("GoogleOAuth: Redirecting user #{valid_user_id} to Google OAuth")
+
+              redirect(conn, external: auth_url)
+            else
+              conn
+              |> put_status(:forbidden)
+              |> json(%{error: "Forbidden"})
+            end
+
+          :error ->
+            Logger.warning("GoogleOAuth: Invalid UUID format for user_id: #{inspect(user_id)}")
+
+            conn
+            |> put_status(:bad_request)
+            |> json(%{error: "user_id must be a valid UUID"})
+        end
     end
   end
 

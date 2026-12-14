@@ -25,20 +25,9 @@ defmodule ShotElixir.Fights do
   end
 
   def list_campaign_fights(campaign_id, params \\ %{}, _current_user \\ nil) do
-    # Get pagination parameters - handle both string and integer params
-    per_page =
-      case params["per_page"] do
-        nil -> 15
-        value when is_integer(value) -> value
-        value when is_binary(value) -> String.to_integer(value)
-      end
-
-    page =
-      case params["page"] do
-        nil -> 1
-        value when is_integer(value) -> value
-        value when is_binary(value) -> String.to_integer(value)
-      end
+    # Get pagination parameters - handle both string and integer params, clamped to safe bounds
+    per_page = parse_positive_int(params["per_page"], 15, 100)
+    page = parse_positive_int(params["page"], 1, 10_000)
 
     offset = (page - 1) * per_page
 
@@ -174,14 +163,11 @@ defmodule ShotElixir.Fights do
     # This avoids the DISTINCT/ORDER BY conflict in PostgreSQL
     total_count =
       if params["character_id"] || params["vehicle_id"] || params["user_id"] do
-        # For distinct queries with joins, we need a special count approach
-        # The query already has distinct: true from the joins above
         query
-        # Remove any ordering for the count
         |> exclude(:order_by)
-        |> select([f], f.id)
-        |> Repo.all()
-        |> length()
+        |> exclude(:distinct)
+        |> select([f], count(f.id, :distinct))
+        |> Repo.one()
       else
         Repo.aggregate(query, :count, :id)
       end
@@ -227,6 +213,18 @@ defmodule ShotElixir.Fights do
     }
   end
 
+  defp parse_positive_int(nil, default, _max), do: default
+  defp parse_positive_int(v, _default, max) when is_integer(v), do: v |> max(1) |> min(max)
+
+  defp parse_positive_int(v, default, max) when is_binary(v) do
+    case Integer.parse(v) do
+      {n, ""} -> n |> max(1) |> min(max)
+      _ -> default
+    end
+  end
+
+  defp parse_positive_int(_, default, _max), do: default
+
   defp parse_ids(ids_param) when is_binary(ids_param) do
     ids_param
     |> String.split(",")
@@ -247,7 +245,6 @@ defmodule ShotElixir.Fights do
     end
   end
 
-  defp normalize_uuid(nil), do: nil
   defp normalize_uuid(value) when is_binary(value) and byte_size(value) == 16, do: value
 
   defp normalize_uuid(value) when is_binary(value) do
@@ -394,7 +391,8 @@ defmodule ShotElixir.Fights do
     end
   end
 
-  def update_fight(%Fight{} = fight, attrs) do
+  def update_fight(%Fight{} = fight, attrs, opts \\ []) do
+    should_broadcast = Keyword.get(opts, :broadcast, true)
     # Extract character_ids, vehicle_ids, and adventure_ids from attrs
     character_ids = attrs["character_ids"] || attrs[:character_ids]
     vehicle_ids = attrs["vehicle_ids"] || attrs[:vehicle_ids]
@@ -437,9 +435,13 @@ defmodule ShotElixir.Fights do
     |> Repo.transaction()
     |> case do
       {:ok, %{fight: updated_fight}} ->
-        result = Repo.preload(updated_fight, fight_broadcast_preloads(), force: true)
-        broadcast_change(result, :update)
-        {:ok, result}
+        if should_broadcast do
+          result = Repo.preload(updated_fight, fight_broadcast_preloads(), force: true)
+          broadcast_change(result, :update)
+          {:ok, result}
+        else
+          {:ok, updated_fight}
+        end
 
       {:error, _step, changeset, _changes} ->
         {:error, changeset}
@@ -719,11 +721,17 @@ defmodule ShotElixir.Fights do
     |> broadcast_result(:update, &Repo.preload(&1, fight_broadcast_preloads()))
   end
 
-  def touch_fight(%Fight{} = fight) do
-    fight
-    |> Ecto.Changeset.change(updated_at: DateTime.utc_now() |> DateTime.truncate(:second))
-    |> Repo.update()
-    |> broadcast_result(:update, &Repo.preload(&1, fight_broadcast_preloads()))
+  def touch_fight(%Fight{} = fight, opts \\ []) do
+    result =
+      fight
+      |> Ecto.Changeset.change(updated_at: DateTime.utc_now() |> DateTime.truncate(:second))
+      |> Repo.update()
+
+    if Keyword.get(opts, :broadcast, true) do
+      broadcast_result(result, :update, &Repo.preload(&1, fight_broadcast_preloads()))
+    else
+      result
+    end
   end
 
   def create_fight_event(attrs, opts \\ []) do
@@ -769,13 +777,16 @@ defmodule ShotElixir.Fights do
     end
   end
 
-  def update_shot(%Shot{} = shot, attrs) do
+  def update_shot(%Shot{} = shot, attrs, opts \\ []) do
     shot
     |> Shot.changeset(attrs)
     |> Repo.update()
     |> case do
       {:ok, shot} = result ->
-        broadcast_fight_update(shot.fight_id)
+        if Keyword.get(opts, :broadcast, true) do
+          broadcast_fight_update(shot.fight_id)
+        end
+
         result
 
       error ->
@@ -815,9 +826,9 @@ defmodule ShotElixir.Fights do
   @doc """
   Acts a shot, moving it down the initiative track.
   """
-  def act_shot(%Shot{} = shot, shot_cost) do
+  def act_shot(%Shot{} = shot, shot_cost, opts \\ []) do
     new_shot = shot.shot - shot_cost
-    update_shot(shot, %{shot: new_shot, acted: true})
+    update_shot(shot, %{shot: new_shot, acted: true}, opts)
   end
 
   def get_shot_with_drivers(id) do
@@ -893,16 +904,13 @@ defmodule ShotElixir.Fights do
   defp fight_broadcast_preloads do
     [
       :image_positions,
-      :characters,
-      :vehicles,
       :effects,
+      :chase_relationships,
       [adventure_fights: [:adventure]],
       shots: [
-        :character,
-        :vehicle,
         :character_effects,
         :location_ref,
-        character: [:faction, :character_schticks, :carries],
+        character: [:faction, :character_schticks, :carries, :user],
         vehicle: [:faction]
       ]
     ]

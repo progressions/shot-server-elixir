@@ -4,7 +4,6 @@ defmodule ShotElixirWeb.UserSocket do
   require Logger
 
   alias ShotElixir.Guardian
-  alias ShotElixir.Accounts
 
   # Channels
   channel "campaign:*", ShotElixirWeb.CampaignChannel
@@ -53,21 +52,9 @@ defmodule ShotElixirWeb.UserSocket do
   # Private functions
 
   defp authenticate(token) do
-    case Guardian.decode_and_verify(token) do
-      {:ok, claims} ->
-        case Guardian.resource_from_claims(claims) do
-          {:ok, user} ->
-            case Accounts.get_user(user.id) do
-              nil -> {:error, :user_not_found}
-              user -> {:ok, user}
-            end
-
-          error ->
-            error
-        end
-
-      error ->
-        error
+    with {:ok, claims} <- Guardian.decode_and_verify(token),
+         {:ok, user} <- Guardian.resource_from_claims(claims) do
+      {:ok, user}
     end
   end
 

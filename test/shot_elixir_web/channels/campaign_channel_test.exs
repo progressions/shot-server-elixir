@@ -158,15 +158,24 @@ defmodule ShotElixirWeb.CampaignChannelTest do
   end
 
   describe "authorization" do
-    test "gamemaster can join any campaign channel", %{socket: _socket} do
-      gm_user = insert(:user, gamemaster: true)
-      {:ok, token, _claims} = Guardian.encode_and_sign(gm_user)
-      {:ok, gm_socket} = connect(ShotElixirWeb.UserSocket, %{"token" => token})
-
+    test "admin can join any campaign channel while non-member gamemaster cannot", %{
+      socket: _socket
+    } do
       other_campaign = insert(:campaign)
 
+      gm_user = insert(:user, gamemaster: true)
+      {:ok, gm_token, _claims} = Guardian.encode_and_sign(gm_user)
+      {:ok, gm_socket} = connect(ShotElixirWeb.UserSocket, %{"token" => gm_token})
+
+      assert {:error, %{reason: "unauthorized"}} =
+               subscribe_and_join(gm_socket, CampaignChannel, "campaign:#{other_campaign.id}")
+
+      admin_user = insert(:user, admin: true)
+      {:ok, admin_token, _claims} = Guardian.encode_and_sign(admin_user)
+      {:ok, admin_socket} = connect(ShotElixirWeb.UserSocket, %{"token" => admin_token})
+
       {:ok, reply, _socket} =
-        subscribe_and_join(gm_socket, CampaignChannel, "campaign:#{other_campaign.id}")
+        subscribe_and_join(admin_socket, CampaignChannel, "campaign:#{other_campaign.id}")
 
       assert reply == %{status: "ok"}
     end

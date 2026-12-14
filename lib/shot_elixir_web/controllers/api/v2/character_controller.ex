@@ -108,57 +108,73 @@ defmodule ShotElixirWeb.Api.V2.CharacterController do
       |> put_status(:bad_request)
       |> json(%{error: "No current campaign set"})
     else
-      params =
-        parsed_params
-        |> Map.put("campaign_id", campaign_id)
-        |> Map.put("user_id", current_user.id)
+      campaign = Campaigns.get_campaign_basic(campaign_id)
 
-      case Characters.create_character(params) do
-        {:ok, character} ->
-          # Handle image upload if present
-          case conn.params["image"] do
-            %Plug.Upload{} = upload ->
-              case ShotElixir.Services.ImagekitService.upload_plug(upload) do
-                {:ok, upload_result} ->
-                  case ShotElixir.ActiveStorage.attach_image(
-                         "Character",
-                         character.id,
-                         upload_result
-                       ) do
-                    {:ok, _attachment} ->
-                      character = Characters.get_character(character.id)
+      cond do
+        is_nil(campaign) ->
+          conn
+          |> put_status(:not_found)
+          |> json(%{error: "Campaign not found"})
 
-                      conn
-                      |> put_status(:created)
-                      |> put_view(ShotElixirWeb.Api.V2.CharacterView)
-                      |> render("show.json", character: character)
+        not (campaign.user_id == current_user.id || current_user.admin ||
+                 Campaigns.is_member?(campaign.id, current_user.id)) ->
+          conn
+          |> put_status(:forbidden)
+          |> json(%{error: "Not authorized to create characters in this campaign"})
 
-                    {:error, _changeset} ->
+        true ->
+          params =
+            parsed_params
+            |> Map.put("campaign_id", campaign_id)
+            |> Map.put("user_id", current_user.id)
+
+          case Characters.create_character(params) do
+            {:ok, character} ->
+              # Handle image upload if present
+              case conn.params["image"] do
+                %Plug.Upload{} = upload ->
+                  case ShotElixir.Services.ImagekitService.upload_plug(upload) do
+                    {:ok, upload_result} ->
+                      case ShotElixir.ActiveStorage.attach_image(
+                             "Character",
+                             character.id,
+                             upload_result
+                           ) do
+                        {:ok, _attachment} ->
+                          character = Characters.get_character(character.id)
+
+                          conn
+                          |> put_status(:created)
+                          |> put_view(ShotElixirWeb.Api.V2.CharacterView)
+                          |> render("show.json", character: character)
+
+                        {:error, _changeset} ->
+                          conn
+                          |> put_status(:created)
+                          |> put_view(ShotElixirWeb.Api.V2.CharacterView)
+                          |> render("show.json", character: character)
+                      end
+
+                    {:error, _reason} ->
                       conn
                       |> put_status(:created)
                       |> put_view(ShotElixirWeb.Api.V2.CharacterView)
                       |> render("show.json", character: character)
                   end
 
-                {:error, _reason} ->
+                _ ->
                   conn
                   |> put_status(:created)
                   |> put_view(ShotElixirWeb.Api.V2.CharacterView)
                   |> render("show.json", character: character)
               end
 
-            _ ->
+            {:error, %Ecto.Changeset{} = changeset} ->
               conn
-              |> put_status(:created)
+              |> put_status(:unprocessable_entity)
               |> put_view(ShotElixirWeb.Api.V2.CharacterView)
-              |> render("show.json", character: character)
+              |> render("error.json", changeset: changeset)
           end
-
-        {:error, %Ecto.Changeset{} = changeset} ->
-          conn
-          |> put_status(:unprocessable_entity)
-          |> put_view(ShotElixirWeb.Api.V2.CharacterView)
-          |> render("error.json", changeset: changeset)
       end
     end
   end
@@ -446,7 +462,7 @@ defmodule ShotElixirWeb.Api.V2.CharacterController do
         {:error, :not_found}
 
       character ->
-        case Campaigns.get_campaign(character.campaign_id) do
+        case Campaigns.get_campaign_basic(character.campaign_id) do
           nil ->
             {:error, :not_found}
 
@@ -461,7 +477,6 @@ defmodule ShotElixirWeb.Api.V2.CharacterController do
 
   defp authorize_campaign_access(campaign, user) do
     campaign.user_id == user.id || user.admin ||
-      (user.gamemaster && Campaigns.is_member?(campaign.id, user.id)) ||
       Campaigns.is_member?(campaign.id, user.id)
   end
 
@@ -530,7 +545,7 @@ defmodule ShotElixirWeb.Api.V2.CharacterController do
       |> json(%{error: "No current campaign set"})
     else
       # Get campaign and OAuth token
-      campaign = Campaigns.get_campaign(campaign_id)
+      campaign = Campaigns.get_campaign_basic(campaign_id)
       token = ShotElixir.Services.NotionService.get_token(campaign)
 
       unless token do
@@ -648,7 +663,7 @@ defmodule ShotElixirWeb.Api.V2.CharacterController do
       # Handle PDF upload
       case params["pdf_file"] do
         %Plug.Upload{} = upload ->
-          campaign = ShotElixir.Campaigns.get_campaign(campaign_id)
+          campaign = ShotElixir.Campaigns.get_campaign_basic(campaign_id)
 
           case ShotElixir.Services.PdfService.pdf_to_character(upload, campaign, current_user) do
             {:ok, character_attrs, weapons, schticks} ->
@@ -783,8 +798,8 @@ defmodule ShotElixirWeb.Api.V2.CharacterController do
     # Use preloaded campaign to avoid extra query, fall back to fetch if not preloaded
     campaign =
       case character.campaign do
-        %Ecto.Association.NotLoaded{} -> Campaigns.get_campaign(character.campaign_id)
-        nil -> Campaigns.get_campaign(character.campaign_id)
+        %Ecto.Association.NotLoaded{} -> Campaigns.get_campaign_basic(character.campaign_id)
+        nil -> Campaigns.get_campaign_basic(character.campaign_id)
         campaign -> campaign
       end
 
