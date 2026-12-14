@@ -108,57 +108,73 @@ defmodule ShotElixirWeb.Api.V2.CharacterController do
       |> put_status(:bad_request)
       |> json(%{error: "No current campaign set"})
     else
-      params =
-        parsed_params
-        |> Map.put("campaign_id", campaign_id)
-        |> Map.put("user_id", current_user.id)
+      campaign = Campaigns.get_campaign_basic(campaign_id)
 
-      case Characters.create_character(params) do
-        {:ok, character} ->
-          # Handle image upload if present
-          case conn.params["image"] do
-            %Plug.Upload{} = upload ->
-              case ShotElixir.Services.ImagekitService.upload_plug(upload) do
-                {:ok, upload_result} ->
-                  case ShotElixir.ActiveStorage.attach_image(
-                         "Character",
-                         character.id,
-                         upload_result
-                       ) do
-                    {:ok, _attachment} ->
-                      character = Characters.get_character(character.id)
+      cond do
+        is_nil(campaign) ->
+          conn
+          |> put_status(:not_found)
+          |> json(%{error: "Campaign not found"})
 
-                      conn
-                      |> put_status(:created)
-                      |> put_view(ShotElixirWeb.Api.V2.CharacterView)
-                      |> render("show.json", character: character)
+        not (campaign.user_id == current_user.id || current_user.admin ||
+                 Campaigns.is_member?(campaign.id, current_user.id)) ->
+          conn
+          |> put_status(:forbidden)
+          |> json(%{error: "Not authorized to create characters in this campaign"})
 
-                    {:error, _changeset} ->
+        true ->
+          params =
+            parsed_params
+            |> Map.put("campaign_id", campaign_id)
+            |> Map.put("user_id", current_user.id)
+
+          case Characters.create_character(params) do
+            {:ok, character} ->
+              # Handle image upload if present
+              case conn.params["image"] do
+                %Plug.Upload{} = upload ->
+                  case ShotElixir.Services.ImagekitService.upload_plug(upload) do
+                    {:ok, upload_result} ->
+                      case ShotElixir.ActiveStorage.attach_image(
+                             "Character",
+                             character.id,
+                             upload_result
+                           ) do
+                        {:ok, _attachment} ->
+                          character = Characters.get_character(character.id)
+
+                          conn
+                          |> put_status(:created)
+                          |> put_view(ShotElixirWeb.Api.V2.CharacterView)
+                          |> render("show.json", character: character)
+
+                        {:error, _changeset} ->
+                          conn
+                          |> put_status(:created)
+                          |> put_view(ShotElixirWeb.Api.V2.CharacterView)
+                          |> render("show.json", character: character)
+                      end
+
+                    {:error, _reason} ->
                       conn
                       |> put_status(:created)
                       |> put_view(ShotElixirWeb.Api.V2.CharacterView)
                       |> render("show.json", character: character)
                   end
 
-                {:error, _reason} ->
+                _ ->
                   conn
                   |> put_status(:created)
                   |> put_view(ShotElixirWeb.Api.V2.CharacterView)
                   |> render("show.json", character: character)
               end
 
-            _ ->
+            {:error, %Ecto.Changeset{} = changeset} ->
               conn
-              |> put_status(:created)
+              |> put_status(:unprocessable_entity)
               |> put_view(ShotElixirWeb.Api.V2.CharacterView)
-              |> render("show.json", character: character)
+              |> render("error.json", changeset: changeset)
           end
-
-        {:error, %Ecto.Changeset{} = changeset} ->
-          conn
-          |> put_status(:unprocessable_entity)
-          |> put_view(ShotElixirWeb.Api.V2.CharacterView)
-          |> render("error.json", changeset: changeset)
       end
     end
   end

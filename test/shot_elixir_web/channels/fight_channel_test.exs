@@ -196,16 +196,23 @@ defmodule ShotElixirWeb.FightChannelTest do
   end
 
   describe "authorization" do
-    test "gamemaster can join any fight channel", %{socket: socket} do
-      gm_user = insert(:user, gamemaster: true)
-      {:ok, token, _claims} = Guardian.encode_and_sign(gm_user)
-      {:ok, gm_socket} = connect(ShotElixirWeb.UserSocket, %{"token" => token})
-
+    test "admin can join any fight channel while non-member gamemaster cannot", %{socket: _socket} do
       other_campaign = insert(:campaign)
       other_fight = insert(:fight, campaign: other_campaign)
 
+      gm_user = insert(:user, gamemaster: true)
+      {:ok, gm_token, _claims} = Guardian.encode_and_sign(gm_user)
+      {:ok, gm_socket} = connect(ShotElixirWeb.UserSocket, %{"token" => gm_token})
+
+      assert {:error, %{reason: "unauthorized"}} =
+               subscribe_and_join(gm_socket, FightChannel, "fight:#{other_fight.id}")
+
+      admin_user = insert(:user, admin: true)
+      {:ok, admin_token, _claims} = Guardian.encode_and_sign(admin_user)
+      {:ok, admin_socket} = connect(ShotElixirWeb.UserSocket, %{"token" => admin_token})
+
       {:ok, reply, _socket} =
-        subscribe_and_join(gm_socket, FightChannel, "fight:#{other_fight.id}")
+        subscribe_and_join(admin_socket, FightChannel, "fight:#{other_fight.id}")
 
       assert %{status: "ok"} = reply
     end

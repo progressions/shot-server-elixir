@@ -60,19 +60,17 @@ defmodule ShotElixir.Services.ImageUploader do
       with :ok <- validate_download_url(url, opts) do
         extra_headers = Keyword.get(opts, :extra_headers, [])
 
-        case Req.get(url,
-               redirect: true,
-               max_redirects: @max_redirects,
-               receive_timeout: @default_timeout,
-               headers: extra_headers
-             ) do
+        case fetch_with_validated_redirects(url, extra_headers, opts, @max_redirects) do
           {:ok, %{status: 200, body: body}} when is_binary(body) and byte_size(body) > 0 ->
             extension = extract_extension(url)
+
+            unique_suffix =
+              "#{:os.system_time(:millisecond)}_#{System.unique_integer([:positive, :monotonic])}"
 
             temp_path =
               Path.join(
                 System.tmp_dir!(),
-                "image_download_#{:os.system_time(:millisecond)}#{extension}"
+                "image_download_#{unique_suffix}#{extension}"
               )
 
             case File.write(temp_path, body) do
@@ -261,11 +259,48 @@ defmodule ShotElixir.Services.ImageUploader do
     |> Keyword.get(:allowed_hosts, [])
   end
 
+  defp fetch_with_validated_redirects(url, extra_headers, opts, redirects_left) do
+    case Req.get(url,
+           redirect: false,
+           receive_timeout: @default_timeout,
+           headers: extra_headers
+         ) do
+      {:ok, %{status: status, headers: resp_headers}}
+      when status in [301, 302, 303, 307, 308] and redirects_left > 0 ->
+        location =
+          case Map.get(resp_headers, "location") do
+            [loc | _] -> loc
+            loc when is_binary(loc) -> loc
+            _ -> nil
+          end
+
+        if is_binary(location) do
+          next_url = URI.merge(URI.parse(url), location) |> URI.to_string()
+
+          case validate_download_url(next_url, opts) do
+            :ok ->
+              fetch_with_validated_redirects(next_url, extra_headers, opts, redirects_left - 1)
+
+            {:error, reason} ->
+              {:error, "Redirect blocked: #{inspect(reason)}"}
+          end
+        else
+          {:error, "Redirect response missing Location header"}
+        end
+
+      other ->
+        other
+    end
+  end
+
   defp internal_address?(host) do
-    host in ["localhost", "127.0.0.1", "0.0.0.0"] or
-      String.ends_with?(host, ".local") or
-      String.ends_with?(host, ".internal") or
-      private_ip?(host)
+    normalized =
+      host |> String.trim_leading("[") |> String.trim_trailing("]") |> String.downcase()
+
+    normalized in ["localhost", "127.0.0.1", "0.0.0.0", "::1", "::"] or
+      String.ends_with?(normalized, ".local") or
+      String.ends_with?(normalized, ".internal") or
+      private_ip?(normalized)
   end
 
   defp private_ip?(host) do
@@ -287,6 +322,26 @@ defmodule ShotElixir.Services.ImageUploader do
 
       {:ok, {0, _, _, _}} ->
         true
+
+      # IPv6 loopback (::1) and unspecified (::)
+      {:ok, {0, 0, 0, 0, 0, 0, 0, 1}} ->
+        true
+
+      {:ok, {0, 0, 0, 0, 0, 0, 0, 0}} ->
+        true
+
+      # IPv6 Unique Local (fc00::/7) and Link-Local (fe80::/10)
+      {:ok, {first, _, _, _, _, _, _, _}}
+      when (first >= 0xFC00 and first <= 0xFDFF) or (first >= 0xFE80 and first <= 0xFEBF) ->
+        true
+
+      # IPv4-mapped IPv6 (::ffff:a.b.c.d)
+      {:ok, {0, 0, 0, 0, 0, 0xFFFF, hi, lo}} ->
+        a = Bitwise.bsr(hi, 8)
+        b = Bitwise.band(hi, 0xFF)
+        c = Bitwise.bsr(lo, 8)
+        d = Bitwise.band(lo, 0xFF)
+        private_ip?("#{a}.#{b}.#{c}.#{d}")
 
       _ ->
         false

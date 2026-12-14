@@ -8,10 +8,26 @@ defmodule ShotElixir.Guardian do
     {:ok, to_string(user.id)}
   end
 
-  # Handle Rails JWT format with nested user data
-  def resource_from_claims(%{"jti" => _jti, "user" => user_data} = _claims)
+  # Handle Elixir-generated tokens with sub field (must match before legacy Rails clause)
+  def resource_from_claims(%{"sub" => id, "jti" => jti})
+      when is_binary(id) and is_binary(jti) do
+    case Accounts.get_user_basic(id) do
+      nil ->
+        {:error, :user_not_found}
+
+      user ->
+        # Verify JTI matches for revocation support
+        if not is_nil(user.jti) and user.jti == jti do
+          {:ok, user}
+        else
+          {:error, :token_revoked}
+        end
+    end
+  end
+
+  # Handle legacy Rails JWT format with nested user data (tokens without "sub")
+  def resource_from_claims(%{"jti" => jti, "user" => user_data} = _claims)
       when is_map(user_data) do
-    # Rails JWT contains user email in nested user map
     email = user_data["email"] || user_data[:email]
 
     case Accounts.get_user_by_email(email) do
@@ -20,20 +36,7 @@ defmodule ShotElixir.Guardian do
         {:error, :user_not_found}
 
       user ->
-        # For Rails compatibility, we trust the JTI from the token
-        {:ok, user}
-    end
-  end
-
-  # Handle Elixir-generated tokens with sub field
-  def resource_from_claims(%{"sub" => id, "jti" => jti}) do
-    case Accounts.get_user_basic(id) do
-      nil ->
-        {:error, :user_not_found}
-
-      user ->
-        # Verify JTI matches for revocation support
-        if user.jti == jti do
+        if is_nil(user.jti) or user.jti == jti do
           {:ok, user}
         else
           {:error, :token_revoked}

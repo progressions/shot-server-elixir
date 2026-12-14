@@ -22,34 +22,45 @@ defmodule ShotElixirWeb.Api.V2.FightController do
       |> put_status(:unprocessable_entity)
       |> json(%{error: "No active campaign selected"})
     else
-      fights_data = Fights.list_campaign_fights(campaign_id, params, current_user)
+      case authorize_campaign_view(campaign_id, current_user) do
+        :ok ->
+          fights_data = Fights.list_campaign_fights(campaign_id, params, current_user)
 
-      # Determine if this is an autocomplete request
-      is_autocomplete = params["autocomplete"] == "true" || params["autocomplete"] == true
+          # Determine if this is an autocomplete request
+          is_autocomplete = params["autocomplete"] == "true" || params["autocomplete"] == true
 
-      conn
-      |> put_view(ShotElixirWeb.Api.V2.FightView)
-      |> render("index.json",
-        fights: fights_data.fights,
-        meta: fights_data.meta,
-        seasons: fights_data.seasons,
-        is_autocomplete: is_autocomplete
-      )
+          conn
+          |> put_view(ShotElixirWeb.Api.V2.FightView)
+          |> render("index.json",
+            fights: fights_data.fights,
+            meta: fights_data.meta,
+            seasons: fights_data.seasons,
+            is_autocomplete: is_autocomplete
+          )
+
+        {:error, :not_found} ->
+          conn
+          |> put_status(:not_found)
+          |> json(%{error: "Campaign not found"})
+      end
     end
   end
 
   # GET /api/v2/fights/:id
   def show(conn, %{"id" => id}) do
+    current_user = Guardian.Plug.current_resource(conn)
     fight = Fights.get_fight_with_shots(id)
 
-    if fight do
+    with %Fight{} <- fight,
+         :ok <- authorize_campaign_view(fight.campaign_id, current_user) do
       conn
       |> put_view(ShotElixirWeb.Api.V2.FightView)
       |> render("show.json", fight: fight)
     else
-      conn
-      |> put_status(:not_found)
-      |> json(%{error: "Fight not found"})
+      _ ->
+        conn
+        |> put_status(:not_found)
+        |> json(%{error: "Fight not found"})
     end
   end
 
@@ -65,66 +76,73 @@ defmodule ShotElixirWeb.Api.V2.FightController do
     else
       campaign = Campaigns.get_campaign_basic(campaign_id)
 
-      # Only gamemaster can create fights
-      unless campaign.user_id == current_user.id || current_user.gamemaster do
-        conn
-        |> put_status(:forbidden)
-        |> json(%{error: "Only gamemaster can create fights"})
-      else
-        # Handle JSON string parameters (Rails compatibility)
-        parsed_params = parse_json_params(fight_params)
+      cond do
+        is_nil(campaign) ->
+          conn
+          |> put_status(:not_found)
+          |> json(%{error: "Campaign not found"})
 
-        params =
-          parsed_params
-          |> Map.put("campaign_id", campaign_id)
-          |> Map.put("user_id", current_user.id)
+        not (campaign.user_id == current_user.id || current_user.admin ||
+                 (current_user.gamemaster && Campaigns.is_member?(campaign.id, current_user.id))) ->
+          conn
+          |> put_status(:forbidden)
+          |> json(%{error: "Only gamemaster can create fights"})
 
-        case Fights.create_fight(params) do
-          {:ok, fight} ->
-            # Broadcast reload signal to campaign channel (Rails compatible)
-            ShotElixirWeb.CampaignChannel.broadcast_entity_reload(campaign_id, "Fight")
+        true ->
+          # Handle JSON string parameters (Rails compatibility)
+          parsed_params = parse_json_params(fight_params)
 
-            # Handle image upload if present
-            case conn.params["image"] do
-              %Plug.Upload{} = upload ->
-                case ShotElixir.Services.ImagekitService.upload_plug(upload) do
-                  {:ok, upload_result} ->
-                    case ShotElixir.ActiveStorage.attach_image("Fight", fight.id, upload_result) do
-                      {:ok, _attachment} ->
-                        fight = Fights.get_fight(fight.id)
+          params =
+            parsed_params
+            |> Map.put("campaign_id", campaign_id)
+            |> Map.put("user_id", current_user.id)
 
-                        conn
-                        |> put_status(:created)
-                        |> put_view(ShotElixirWeb.Api.V2.FightView)
-                        |> render("show.json", fight: fight)
+          case Fights.create_fight(params) do
+            {:ok, fight} ->
+              # Broadcast reload signal to campaign channel (Rails compatible)
+              ShotElixirWeb.CampaignChannel.broadcast_entity_reload(campaign_id, "Fight")
 
-                      {:error, _changeset} ->
-                        conn
-                        |> put_status(:created)
-                        |> put_view(ShotElixirWeb.Api.V2.FightView)
-                        |> render("show.json", fight: fight)
-                    end
+              # Handle image upload if present
+              case conn.params["image"] do
+                %Plug.Upload{} = upload ->
+                  case ShotElixir.Services.ImagekitService.upload_plug(upload) do
+                    {:ok, upload_result} ->
+                      case ShotElixir.ActiveStorage.attach_image("Fight", fight.id, upload_result) do
+                        {:ok, _attachment} ->
+                          fight = Fights.get_fight(fight.id)
 
-                  {:error, _reason} ->
-                    conn
-                    |> put_status(:created)
-                    |> put_view(ShotElixirWeb.Api.V2.FightView)
-                    |> render("show.json", fight: fight)
-                end
+                          conn
+                          |> put_status(:created)
+                          |> put_view(ShotElixirWeb.Api.V2.FightView)
+                          |> render("show.json", fight: fight)
 
-              _ ->
-                conn
-                |> put_status(:created)
-                |> put_view(ShotElixirWeb.Api.V2.FightView)
-                |> render("show.json", fight: fight)
-            end
+                        {:error, _changeset} ->
+                          conn
+                          |> put_status(:created)
+                          |> put_view(ShotElixirWeb.Api.V2.FightView)
+                          |> render("show.json", fight: fight)
+                      end
 
-          {:error, %Ecto.Changeset{} = changeset} ->
-            conn
-            |> put_status(:unprocessable_entity)
-            |> put_view(ShotElixirWeb.Api.V2.FightView)
-            |> render("error.json", changeset: changeset)
-        end
+                    {:error, _reason} ->
+                      conn
+                      |> put_status(:created)
+                      |> put_view(ShotElixirWeb.Api.V2.FightView)
+                      |> render("show.json", fight: fight)
+                  end
+
+                _ ->
+                  conn
+                  |> put_status(:created)
+                  |> put_view(ShotElixirWeb.Api.V2.FightView)
+                  |> render("show.json", fight: fight)
+              end
+
+            {:error, %Ecto.Changeset{} = changeset} ->
+              conn
+              |> put_status(:unprocessable_entity)
+              |> put_view(ShotElixirWeb.Api.V2.FightView)
+              |> render("error.json", changeset: changeset)
+          end
       end
     end
   end
@@ -453,16 +471,35 @@ defmodule ShotElixirWeb.Api.V2.FightController do
     end
   end
 
-  defp authorize_fight_edit(fight, user) do
-    campaign = Campaigns.get_campaign_basic(fight.campaign_id)
+  defp authorize_campaign_view(campaign_id, user) do
+    case Campaigns.get_campaign_basic(campaign_id) do
+      nil ->
+        {:error, :not_found}
 
-    # For cross-campaign security, return :not_found for non-members, :forbidden for members
-    cond do
-      campaign.user_id == user.id -> :ok
-      user.admin -> :ok
-      user.gamemaster && Campaigns.is_member?(campaign.id, user.id) -> :ok
-      Campaigns.is_member?(campaign.id, user.id) -> {:error, :forbidden}
-      true -> {:error, :not_found}
+      campaign ->
+        cond do
+          campaign.user_id == user.id -> :ok
+          user.admin -> :ok
+          Campaigns.is_member?(campaign.id, user.id) -> :ok
+          true -> {:error, :not_found}
+        end
+    end
+  end
+
+  defp authorize_fight_edit(fight, user) do
+    case Campaigns.get_campaign_basic(fight.campaign_id) do
+      nil ->
+        {:error, :not_found}
+
+      campaign ->
+        # For cross-campaign security, return :not_found for non-members, :forbidden for members
+        cond do
+          campaign.user_id == user.id -> :ok
+          user.admin -> :ok
+          user.gamemaster && Campaigns.is_member?(campaign.id, user.id) -> :ok
+          Campaigns.is_member?(campaign.id, user.id) -> {:error, :forbidden}
+          true -> {:error, :not_found}
+        end
     end
   end
 

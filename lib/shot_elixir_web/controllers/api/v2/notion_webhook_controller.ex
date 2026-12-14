@@ -45,27 +45,70 @@ defmodule ShotElixirWeb.Api.V2.NotionWebhookController do
   end
 
   def webhook(conn, params) do
-    # Extract event metadata for logging
-    event_id = params["id"]
-    event_type = params["type"]
-    workspace_id = params["workspace_id"]
+    case verify_webhook_signature(conn) do
+      :ok ->
+        # Extract event metadata for logging
+        event_id = params["id"]
+        event_type = params["type"]
+        workspace_id = params["workspace_id"]
 
-    Logger.info(
-      "Notion webhook received: event_id=#{event_id} type=#{event_type} workspace=#{workspace_id}"
-    )
+        Logger.info(
+          "Notion webhook received: event_id=#{event_id} type=#{event_type} workspace=#{workspace_id}"
+        )
 
-    # Queue for async processing with idempotency via Oban unique
-    case queue_webhook_job(params) do
-      {:ok, _job} ->
-        Logger.debug("Notion webhook queued: event_id=#{event_id}")
+        # Queue for async processing with idempotency via Oban unique
+        case queue_webhook_job(params) do
+          {:ok, _job} ->
+            Logger.debug("Notion webhook queued: event_id=#{event_id}")
 
-      {:error, reason} ->
-        # Log but still return 200 to prevent Notion retries for our errors
-        Logger.error("Failed to queue Notion webhook: #{inspect(reason)}")
+          {:error, reason} ->
+            # Log but still return 200 to prevent Notion retries for our errors
+            Logger.error("Failed to queue Notion webhook: #{inspect(reason)}")
+        end
+
+        # Always return 200 to acknowledge receipt
+        send_resp(conn, 200, "")
+
+      {:error, :invalid_signature} ->
+        Logger.warning("Notion webhook rejected due to missing or invalid X-Notion-Signature")
+
+        conn
+        |> put_status(:unauthorized)
+        |> json(%{error: "Invalid webhook signature"})
     end
+  end
 
-    # Always return 200 to acknowledge receipt
-    send_resp(conn, 200, "")
+  defp verify_webhook_signature(conn) do
+    secret =
+      (Application.get_env(:shot_elixir, :notion) || [])
+      |> Keyword.get(:webhook_verification_token)
+      |> Kernel.||(System.get_env("NOTION_WEBHOOK_VERIFICATION_TOKEN"))
+
+    cond do
+      is_nil(secret) or secret == "" ->
+        :ok
+
+      true ->
+        raw_body = conn.assigns[:raw_body] || ""
+
+        expected =
+          "sha256=" <>
+            (:crypto.mac(:hmac, :sha256, secret, raw_body)
+             |> Base.encode16(case: :lower))
+
+        case Plug.Conn.get_req_header(conn, "x-notion-signature") do
+          [provided | _] when is_binary(provided) ->
+            if byte_size(provided) == byte_size(expected) and
+                 Plug.Crypto.secure_compare(provided, expected) do
+              :ok
+            else
+              {:error, :invalid_signature}
+            end
+
+          _ ->
+            {:error, :invalid_signature}
+        end
+    end
   end
 
   defp queue_webhook_job(params) do

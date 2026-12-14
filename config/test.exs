@@ -16,14 +16,30 @@ if database_url do
     pool: Ecto.Adapters.SQL.Sandbox,
     pool_size: System.schedulers_online() * 2
 else
+  test_db_port =
+    case System.get_env("SHOT_ELIXIR_TEST_DB_PORT") do
+      nil ->
+        5432
+
+      port_str ->
+        case Integer.parse(port_str) do
+          {port, ""} -> port
+          _ -> raise "Invalid SHOT_ELIXIR_TEST_DB_PORT value: #{port_str}"
+        end
+    end
+
   config :shot_elixir, ShotElixir.Repo,
     username: "isaacpriestley",
     password: "",
     hostname: "localhost",
+    port: test_db_port,
     database: "shot_server_test#{System.get_env("MIX_TEST_PARTITION")}",
     pool: Ecto.Adapters.SQL.Sandbox,
     pool_size: System.schedulers_online() * 2
 end
+
+config :shot_elixir, ShotElixir.Guardian,
+  secret_key: "test-only-guardian-secret-key-do-not-use-in-production-0000000000000000"
 
 # We don't run a server during test. If one is required,
 # you can enable the server option below.

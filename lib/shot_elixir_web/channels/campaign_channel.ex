@@ -151,11 +151,11 @@ defmodule ShotElixirWeb.CampaignChannel do
               campaign.user_id == user.id ->
                 :ok
 
-              # Gamemasters and admins have access to all campaigns
-              user.gamemaster || user.admin ->
+              # Admins have access to all campaigns
+              user.admin ->
                 :ok
 
-              # Players have access to campaigns they're members of
+              # Campaign members (including co-GMs and players) have access
               Campaigns.is_campaign_member?(campaign_id, user.id) ->
                 :ok
 

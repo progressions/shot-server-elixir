@@ -79,6 +79,11 @@ defmodule ShotElixirWeb.Api.V2.InvitationController do
                 conn
                 |> put_status(:created)
                 |> render(:show, invitation: invitation)
+
+              {:error, %Ecto.Changeset{} = changeset} ->
+                conn
+                |> put_status(:unprocessable_entity)
+                |> render(:error, changeset: changeset)
             end
           else
             conn
@@ -389,13 +394,11 @@ defmodule ShotElixirWeb.Api.V2.InvitationController do
 
   # Private helper functions
   defp authorize_gamemaster_access(campaign, user) do
-    user.gamemaster || campaign.user_id == user.id
+    user.admin || campaign.user_id == user.id ||
+      (user.gamemaster && Campaigns.is_member?(campaign.id, user.id))
   end
 
   defp get_client_ip(conn) do
-    case Plug.Conn.get_req_header(conn, "x-forwarded-for") do
-      [ip | _] -> ip |> String.split(",") |> hd() |> String.trim()
-      [] -> to_string(:inet_parse.ntoa(conn.remote_ip))
-    end
+    ShotElixirWeb.AuthHelpers.get_client_ip(conn)
   end
 end

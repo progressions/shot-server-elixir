@@ -30,11 +30,17 @@ defmodule ShotElixirWeb.Router do
     get "/health", HealthController, :show
   end
 
-  # Google OAuth endpoints (public - initiates OAuth flow)
+  # Google OAuth initiate (requires authenticated user via header or token param)
+  scope "/auth", ShotElixirWeb do
+    pipe_through [:api, :oauth_authenticated]
+
+    get "/google", GoogleOAuthController, :authorize
+  end
+
+  # Google OAuth callback (public - verified via HMAC-signed state)
   scope "/auth", ShotElixirWeb do
     pipe_through :api
 
-    get "/google", GoogleOAuthController, :authorize
     get "/google/callback", GoogleOAuthController, :callback
   end
 

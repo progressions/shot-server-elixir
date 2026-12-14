@@ -81,17 +81,12 @@ config :phoenix, :stacktrace_depth, 20
 # Initialize plugs at runtime for faster development compilation
 config :phoenix, :plug_init_mode, :runtime
 
-# ImageKit credentials for development
-config :shot_elixir, :imagekit,
-  private_key: "private_tR/jCUDO7Q6eSDGhC4e/pyyTKIs=",
-  public_key: "public_nyNChhUq1KWjp2I+YYI+lhAzPmk=",
-  id: "nvqgwnjgv",
-  url_endpoint: "https://ik.imagekit.io/nvqgwnjgv",
-  environment: :dev
+# Development-only Guardian JWT secret (overridden by GUARDIAN_SECRET_KEY in runtime.exs if set)
+config :shot_elixir, ShotElixir.Guardian,
+  secret_key: "dev-only-guardian-secret-key-do-not-use-in-production-0000000000000000"
 
-# Grok/xAI credentials for development
-config :shot_elixir, :grok,
-  api_key: "xai-QtJ1dTm3ooF6gSuTn6H942V2HU7pMD10aDi7Rc88fbqqiPxP5jBxeIazGiCFDhC6xW4GgREQsXI6RdfN"
+# ImageKit and Grok/xAI credentials for development are loaded from .env / environment
+# variables in config/runtime.exs (IMAGEKIT_PRIVATE_KEY, IMAGEKIT_PUBLIC_KEY, GROK_API_KEY)
 
 # Email configuration for development
 # Uses local adapter to preview emails in browser

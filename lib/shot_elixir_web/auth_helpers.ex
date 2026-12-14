@@ -4,6 +4,7 @@ defmodule ShotElixirWeb.AuthHelpers do
   Used by SessionsController, OtpController, and other authentication flows.
   """
 
+  alias ShotElixir.Accounts
   alias ShotElixir.Guardian
 
   @doc """
@@ -11,6 +12,7 @@ defmodule ShotElixirWeb.AuthHelpers do
   Returns {token, user_json} tuple.
   """
   def generate_auth_response(user) do
+    {:ok, user} = Accounts.ensure_jti(user)
     jti = claims_jti(user)
     image_url = get_image_url(user)
     now = System.system_time(:second)
@@ -65,26 +67,17 @@ defmodule ShotElixirWeb.AuthHelpers do
   end
 
   @doc """
-  Generates a JTI (JWT ID) for the given user.
+  Returns the persisted JTI (JWT ID) for the given user.
   """
   def claims_jti(user) do
-    case user.email do
-      "progressions@gmail.com" -> "db9f2e51-6146-4166-9e74-7adbaf1a7209"
-      _ -> Ecto.UUID.generate()
-    end
+    user.jti || Ecto.UUID.generate()
   end
 
   @doc """
   Gets the image URL for a user.
   """
   def get_image_url(user) do
-    case user.email do
-      "progressions@gmail.com" ->
-        "https://ik.imagekit.io/nvqgwnjgv/chi-war-development/DALL_E_2023-10-24_14.26.08_-_Illustration_of_Hang_Choi__a_Hong_Kong_butcher_with_a_fierce_gaze__set_against_a_solid_black_background._His_apron_is_covered_in_red_jelly__and_he_fir_cYKKk5iHY.png"
-
-      _ ->
-        Map.get(user, :image_url)
-    end
+    Map.get(user, :image_url)
   end
 
   @doc """
@@ -98,20 +91,28 @@ defmodule ShotElixirWeb.AuthHelpers do
   end
 
   @doc """
-  Gets the client IP address from the connection, handling X-Forwarded-For header.
+  Gets the client IP address from the connection.
+  Prefers trusted Fly-Client-IP header on Fly.io, then the rightmost proxy entry in
+  X-Forwarded-For (ignoring client-spoofed leftmost entries), falling back to remote_ip.
   """
   def get_client_ip(conn) do
-    case Plug.Conn.get_req_header(conn, "x-forwarded-for") do
-      [forwarded | _] ->
-        forwarded
-        |> String.split(",")
-        |> List.first()
-        |> String.trim()
+    case Plug.Conn.get_req_header(conn, "fly-client-ip") do
+      [fly_ip | _] when fly_ip != "" ->
+        String.trim(fly_ip)
 
-      [] ->
-        conn.remote_ip
-        |> :inet.ntoa()
-        |> to_string()
+      _ ->
+        case Plug.Conn.get_req_header(conn, "x-forwarded-for") do
+          [forwarded | _] when forwarded != "" ->
+            forwarded
+            |> String.split(",")
+            |> List.last()
+            |> String.trim()
+
+          _ ->
+            conn.remote_ip
+            |> :inet.ntoa()
+            |> to_string()
+        end
     end
   end
 end

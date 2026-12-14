@@ -128,9 +128,7 @@ defmodule ShotElixirWeb.Api.V2.AiImageController do
   # POST /api/v2/ai_images/attach
   # Attaches image from URL to an entity
   def attach(conn, params) do
-    IO.inspect(params, label: "AI Image attach params")
     current_user = Guardian.Plug.current_resource(conn)
-    IO.inspect({current_user.id, current_user.current_campaign_id}, label: "User and Campaign")
 
     if current_user.current_campaign_id do
       # Verify user has access to campaign
@@ -235,16 +233,6 @@ defmodule ShotElixirWeb.Api.V2.AiImageController do
                               plural_string = pluralize_entity(entity_class)
                               plural_key = String.to_atom(plural_string)
 
-                              IO.puts(
-                                "📡 Broadcasting #{entity_class} update to campaign:#{current_user.current_campaign_id}"
-                              )
-
-                              IO.puts(
-                                "🔑 Entity key: #{inspect(entity_key)}, Plural key: #{inspect(plural_key)} (from '#{plural_string}')"
-                              )
-
-                              IO.inspect(serialized_entity, label: "#{entity_class} data")
-
                               # Use Phoenix PubSub for campaign broadcast with plural reload signal
                               Phoenix.PubSub.broadcast!(
                                 ShotElixir.PubSub,
@@ -252,8 +240,6 @@ defmodule ShotElixirWeb.Api.V2.AiImageController do
                                 {:campaign_broadcast,
                                  %{entity_key => serialized_entity, plural_key => "reload"}}
                               )
-
-                              IO.puts("✅ Broadcast sent successfully")
 
                               conn
                               |> put_status(:ok)

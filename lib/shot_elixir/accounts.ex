@@ -16,20 +16,9 @@ defmodule ShotElixir.Accounts do
   end
 
   def list_campaign_users(params \\ %{}, _current_user \\ nil) do
-    # Get pagination parameters - handle both string and integer params
-    per_page =
-      case params["per_page"] do
-        nil -> 15
-        value when is_integer(value) -> value
-        value when is_binary(value) -> String.to_integer(value)
-      end
-
-    page =
-      case params["page"] do
-        nil -> 1
-        value when is_integer(value) -> value
-        value when is_binary(value) -> String.to_integer(value)
-      end
+    # Get pagination parameters - handle both string and integer params, clamped safely
+    per_page = parse_positive_int(params["per_page"], 15, 100)
+    page = parse_positive_int(params["page"], 1, 10_000)
 
     offset = (page - 1) * per_page
 
@@ -346,25 +335,53 @@ defmodule ShotElixir.Accounts do
     %User{}
     |> User.registration_changeset(attrs)
     |> Repo.insert()
-    |> case do
-      {:ok, user} ->
-        # Create onboarding progress (disabled in tests - DB schema mismatch)
-        # ShotElixir.Onboarding.create_progress(user)
-        {:ok, user}
-
-      error ->
-        error
-    end
   end
 
-  def update_user(%User{} = user, attrs) do
-    case user
-         |> User.update_changeset(attrs)
-         |> Repo.update() do
+  @doc """
+  Creates a user from public registration parameters (disallowing :admin and :current_campaign_id).
+  """
+  def register_user(attrs \\ %{}) do
+    %User{}
+    |> User.public_registration_changeset(attrs)
+    |> Repo.insert()
+  end
+
+  def ensure_jti(%User{jti: jti} = user) when is_binary(jti) and jti != "" do
+    {:ok, user}
+  end
+
+  def ensure_jti(%User{} = user) do
+    revoke_user_tokens(user)
+  end
+
+  def revoke_user_tokens(%User{} = user) do
+    new_jti = :crypto.strong_rand_bytes(32) |> Base.url_encode64()
+
+    user
+    |> Ecto.Changeset.change(jti: new_jti)
+    |> Repo.update()
+  end
+
+  def update_user(%User{} = user, attrs, opts \\ []) do
+    admin? = Keyword.get(opts, :admin, false)
+    actor = Keyword.get(opts, :actor, user)
+
+    base_changeset =
+      if admin? do
+        User.admin_update_changeset(user, attrs)
+      else
+        User.update_changeset(user, attrs)
+      end
+
+    changeset = validate_campaign_access_change(base_changeset, user, admin?)
+
+    case Repo.update(changeset) do
       {:ok, updated_user} ->
         # Sync character ownership if character_ids is provided
-        if Map.has_key?(attrs, "character_ids") do
-          sync_user_characters(updated_user, attrs["character_ids"])
+        character_ids = Map.get(attrs, "character_ids", Map.get(attrs, :character_ids, :not_set))
+
+        if character_ids != :not_set do
+          sync_user_characters(updated_user, character_ids, admin?: admin?, actor: actor)
         end
 
         # Broadcast user updates and return the preloaded user
@@ -376,10 +393,48 @@ defmodule ShotElixir.Accounts do
     end
   end
 
+  defp validate_campaign_access_change(changeset, _user, true), do: changeset
+
+  defp validate_campaign_access_change(changeset, user, false) do
+    case Ecto.Changeset.get_change(changeset, :current_campaign_id) do
+      nil ->
+        changeset
+
+      campaign_id ->
+        if user_can_access_campaign?(user.id, campaign_id) do
+          changeset
+        else
+          Ecto.Changeset.add_error(changeset, :current_campaign_id, "is not accessible")
+        end
+    end
+  end
+
+  defp user_can_access_campaign?(user_id, campaign_id) do
+    alias ShotElixir.Campaigns.{Campaign, CampaignMembership}
+
+    with {:ok, campaign_uuid} <- Ecto.UUID.cast(campaign_id) do
+      owns_campaign? =
+        Repo.exists?(from c in Campaign, where: c.id == ^campaign_uuid and c.user_id == ^user_id)
+
+      owns_campaign? or
+        Repo.exists?(
+          from cm in CampaignMembership,
+            where: cm.campaign_id == ^campaign_uuid and cm.user_id == ^user_id
+        )
+    else
+      _ -> false
+    end
+  end
+
   # Syncs user character ownership to match the provided character_ids list.
-  # Removes user ownership from characters not in the list and adds ownership to new ones.
-  defp sync_user_characters(user, character_ids) when is_list(character_ids) do
+  # Only modifies characters within campaigns accessible to the user, and prevents
+  # non-admin/non-GM users from claiming characters owned by another user.
+  defp sync_user_characters(user, character_ids, opts) when is_list(character_ids) do
+    alias ShotElixir.Campaigns.{Campaign, CampaignMembership}
     alias ShotElixir.Characters.Character
+
+    admin? = Keyword.get(opts, :admin?, false)
+    actor = Keyword.get(opts, :actor, user)
 
     # Get current character_ids owned by this user
     current_character_ids =
@@ -387,29 +442,57 @@ defmodule ShotElixir.Accounts do
       |> Repo.all()
       |> Enum.map(&to_string/1)
 
-    # Normalize incoming character_ids to strings
-    new_character_ids = Enum.map(character_ids, &to_string/1)
+    # Normalize incoming valid UUID character_ids to strings
+    new_character_ids =
+      character_ids
+      |> Enum.map(&to_string/1)
+      |> Enum.filter(&match?({:ok, _}, Ecto.UUID.cast(&1)))
 
-    # Find characters to add and remove
     to_add = new_character_ids -- current_character_ids
     to_remove = current_character_ids -- new_character_ids
 
-    # Remove ownership from characters that are no longer in the list
     if Enum.any?(to_remove) do
-      from(c in Character, where: c.id in ^to_remove)
+      from(c in Character, where: c.id in ^to_remove and c.user_id == ^user.id)
       |> Repo.update_all(set: [user_id: nil])
     end
 
-    # Add ownership to new characters
     if Enum.any?(to_add) do
-      from(c in Character, where: c.id in ^to_add)
-      |> Repo.update_all(set: [user_id: user.id])
+      accessible_campaign_ids =
+        from(c in Campaign,
+          left_join: cm in CampaignMembership,
+          on: cm.campaign_id == c.id and cm.user_id == ^user.id,
+          where: c.user_id == ^user.id or cm.user_id == ^user.id,
+          select: c.id
+        )
+        |> Repo.all()
+        |> Enum.uniq()
+
+      add_query =
+        if admin? do
+          from(c in Character,
+            where: c.id in ^to_add and c.campaign_id in ^accessible_campaign_ids
+          )
+        else
+          actor_owned_campaign_ids =
+            from(c in Campaign, where: c.user_id == ^actor.id, select: c.id)
+            |> Repo.all()
+
+          from(c in Character,
+            where:
+              c.id in ^to_add and
+                c.campaign_id in ^accessible_campaign_ids and
+                (is_nil(c.user_id) or c.user_id == ^user.id or
+                   c.campaign_id in ^actor_owned_campaign_ids)
+          )
+        end
+
+      Repo.update_all(add_query, set: [user_id: user.id])
     end
 
     user
   end
 
-  defp sync_user_characters(user, _), do: user
+  defp sync_user_characters(user, _, _opts), do: user
 
   @doc """
   Broadcasts user updates to all campaigns the user is associated with.
@@ -460,14 +543,25 @@ defmodule ShotElixir.Accounts do
     User.changeset(user, attrs)
   end
 
+  @lockout_duration_seconds 900
+
   def authenticate_user(email, password) do
     user = get_user_by_email(email)
 
     cond do
+      user && account_currently_locked?(user) ->
+        Bcrypt.no_user_verify()
+        {:error, :invalid_credentials}
+
       user && User.verify_password(user, password) ->
-        {:ok, user}
+        if user.failed_attempts > 0 or not is_nil(user.locked_at) do
+          unlock_user(user)
+        else
+          {:ok, user}
+        end
 
       user ->
+        increment_failed_attempts(user)
         {:error, :invalid_credentials}
 
       true ->
@@ -475,6 +569,12 @@ defmodule ShotElixir.Accounts do
         Bcrypt.no_user_verify()
         {:error, :invalid_credentials}
     end
+  end
+
+  defp account_currently_locked?(%User{locked_at: nil}), do: false
+
+  defp account_currently_locked?(%User{locked_at: locked_at}) do
+    NaiveDateTime.diff(NaiveDateTime.utc_now(), locked_at, :second) < @lockout_duration_seconds
   end
 
   def set_current_campaign(%User{} = user, campaign_id) do
@@ -535,15 +635,12 @@ defmodule ShotElixir.Accounts do
   end
 
   def validate_token(token) do
-    case ShotElixir.Guardian.decode_and_verify(token) do
-      {:ok, claims} ->
-        case get_user(claims["sub"]) do
-          nil -> {:error, :user_not_found}
-          user -> {:ok, user}
-        end
-
-      {:error, reason} ->
-        {:error, reason}
+    with {:ok, claims} <- ShotElixir.Guardian.decode_and_verify(token),
+         {:ok, verified_user} <- ShotElixir.Guardian.resource_from_claims(claims) do
+      case get_user(verified_user.id) do
+        nil -> {:error, :user_not_found}
+        user -> {:ok, user}
+      end
     end
   end
 
@@ -911,4 +1008,19 @@ defmodule ShotElixir.Accounts do
     )
     |> Repo.one()
   end
+
+  defp parse_positive_int(nil, default, _max), do: default
+
+  defp parse_positive_int(value, default, max) when is_integer(value) do
+    if value > 0, do: min(value, max), else: default
+  end
+
+  defp parse_positive_int(value, default, max) when is_binary(value) do
+    case Integer.parse(value) do
+      {parsed, ""} when parsed > 0 -> min(parsed, max)
+      _ -> default
+    end
+  end
+
+  defp parse_positive_int(_, default, _max), do: default
 end

@@ -72,6 +72,9 @@ defmodule ShotElixirWeb.FightChannel do
       nil ->
         {:reply, {:error, %{reason: "Shot not found"}}, socket}
 
+      shot when shot.fight_id != socket.assigns.fight.id ->
+        {:reply, {:error, %{reason: "Shot not found"}}, socket}
+
       shot ->
         case Fights.update_shot(shot, updates) do
           {:ok, updated_shot} ->
@@ -185,7 +188,7 @@ defmodule ShotElixirWeb.FightChannel do
                   campaign.user_id == user.id ->
                     {:ok, fight}
 
-                  user.gamemaster || user.admin ->
+                  user.admin ->
                     {:ok, fight}
 
                   Campaigns.is_campaign_member?(campaign.id, user.id) ->

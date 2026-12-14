@@ -19,10 +19,40 @@ end
 
 # Discord bot configuration - loaded from environment variables
 # Must be set AFTER dotenvy loads .env above
-# Skip in test environment - tests should not start the Discord bot
+# Skip in test environment - tests should not start the Discord bot or override test mocks
 if config_env() != :test do
-  if discord_token = System.get_env("DISCORD_TOKEN") do
+  if discord_token = System.get_env("DISCORD_TOKEN") || System.get_env("DISCORD_BOT_TOKEN") do
     config :nostrum, token: discord_token
+  end
+
+  if guardian_secret =
+       System.get_env("GUARDIAN_SECRET_KEY") || System.get_env("DEVISE_JWT_SECRET_KEY") do
+    config :shot_elixir, ShotElixir.Guardian, secret_key: guardian_secret
+  end
+
+  imagekit_id = System.get_env("IMAGEKIT_ID") || "nvqgwnjgv"
+
+  imagekit_opts =
+    [
+      id: imagekit_id,
+      url_endpoint: "https://ik.imagekit.io/#{imagekit_id}",
+      environment: config_env()
+    ]
+    |> then(fn opts ->
+      if pk = System.get_env("IMAGEKIT_PRIVATE_KEY"),
+        do: Keyword.put(opts, :private_key, pk),
+        else: opts
+    end)
+    |> then(fn opts ->
+      if pub = System.get_env("IMAGEKIT_PUBLIC_KEY"),
+        do: Keyword.put(opts, :public_key, pub),
+        else: opts
+    end)
+
+  config :shot_elixir, :imagekit, imagekit_opts
+
+  if grok_key = System.get_env("GROK_API_KEY") || System.get_env("XAI_API_KEY") do
+    config :shot_elixir, :grok, api_key: grok_key
   end
 end
 
@@ -71,6 +101,16 @@ if config_env() == :prod do
       environment variable SECRET_KEY_BASE is missing.
       You can generate one by calling: mix phx.gen.secret
       """
+
+  guardian_secret_key =
+    System.get_env("GUARDIAN_SECRET_KEY") ||
+      System.get_env("DEVISE_JWT_SECRET_KEY") ||
+      raise """
+      environment variable GUARDIAN_SECRET_KEY is missing.
+      You can generate one by calling: mix phx.gen.secret
+      """
+
+  config :shot_elixir, ShotElixir.Guardian, secret_key: guardian_secret_key
 
   host = System.get_env("PHX_HOST") || "example.com"
   port = String.to_integer(System.get_env("PORT") || "4000")
