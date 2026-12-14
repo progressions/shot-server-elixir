@@ -88,7 +88,7 @@ config :shot_elixir, :grok, disabled: true
 config :shot_elixir, :campaign_seeding, enabled: false
 
 # Allow test image URLs used in fixtures
-config :shot_elixir, :image_download, allowed_hosts: [~r/\.imagekit\.io$/, ~r/^example\.com$/]
+config :shot_elixir, :image_download, allowed_hosts: [~r/\.imagekit\.io$/E, ~r/^example\.com$/E]
 
 # Grok API placeholder key for tests - prevents api_key() from raising
 # Actual API calls will fail with 401/403 which is handled gracefully
