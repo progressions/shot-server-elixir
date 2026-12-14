@@ -83,8 +83,8 @@ defmodule ShotElixirWeb.FightChannel do
               "updated_by" => socket.assigns.user_id
             })
 
-            # Update Discord fight message if connected
-            fight = Fights.get_fight(shot.fight_id)
+            # Update Discord fight message if connected (lightweight lookup without full encounter preloads)
+            fight = ShotElixir.Repo.get(ShotElixir.Fights.Fight, shot.fight_id)
             Notifications.maybe_notify_discord(fight)
 
             {:reply, :ok, socket}

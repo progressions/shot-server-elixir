@@ -373,7 +373,10 @@ defmodule ShotElixir.Accounts do
         User.update_changeset(user, attrs)
       end
 
-    changeset = validate_campaign_access_change(base_changeset, user, admin?)
+    enforce_campaign_access? = Keyword.has_key?(opts, :actor) and not admin?
+
+    changeset =
+      validate_campaign_access_change(base_changeset, user, not enforce_campaign_access?)
 
     case Repo.update(changeset) do
       {:ok, updated_user} ->
