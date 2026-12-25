@@ -807,20 +807,6 @@ defmodule ShotElixir.Fights do
     end
   end
 
-  def act_on_shot(%Shot{} = shot) do
-    shot
-    |> Ecto.Changeset.change(acted: true)
-    |> Repo.update()
-    |> case do
-      {:ok, shot} = result ->
-        broadcast_fight_update(shot.fight_id)
-        result
-
-      error ->
-        error
-    end
-  end
-
   def get_shot(id), do: Repo.get(Shot, id)
 
   @doc """
@@ -829,45 +815,6 @@ defmodule ShotElixir.Fights do
   def act_shot(%Shot{} = shot, shot_cost, opts \\ []) do
     new_shot = shot.shot - shot_cost
     update_shot(shot, %{shot: new_shot, acted: true}, opts)
-  end
-
-  def get_shot_with_drivers(id) do
-    Shot
-    |> Repo.get(id)
-    |> Repo.preload(:shot_drivers)
-  end
-
-  # Shot driver management
-  def create_shot_driver(attrs \\ %{}) do
-    %ShotElixir.Fights.ShotDriver{}
-    |> ShotElixir.Fights.ShotDriver.changeset(attrs)
-    |> Repo.insert()
-    |> case do
-      {:ok, shot_driver} = result ->
-        shot_driver.shot_id
-        |> fight_id_from_shot()
-        |> broadcast_fight_update()
-
-        result
-
-      error ->
-        error
-    end
-  end
-
-  def remove_shot_drivers(shot_id) do
-    fight_id = fight_id_from_shot(shot_id)
-
-    from(sd in ShotElixir.Fights.ShotDriver, where: sd.shot_id == ^shot_id)
-    |> Repo.delete_all()
-    |> case do
-      {count, _} ->
-        if fight_id && count > 0, do: broadcast_fight_update(fight_id)
-        {count, nil}
-
-      other ->
-        other
-    end
   end
 
   # Driver assignment functions for Rails compatibility
@@ -929,17 +876,6 @@ defmodule ShotElixir.Fights do
         |> broadcast_change(:update)
 
         :ok
-    end
-  end
-
-  defp fight_id_from_shot(nil), do: nil
-
-  defp fight_id_from_shot(shot_id) do
-    shot_id
-    |> get_shot()
-    |> case do
-      nil -> nil
-      shot -> shot.fight_id
     end
   end
 

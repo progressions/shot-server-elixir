@@ -172,14 +172,6 @@ defmodule ShotElixir.Weapons do
     end
   end
 
-  def weapon_categories do
-    ["guns", "melee", "heavy", "improvised", "explosive"]
-  end
-
-  def junctures do
-    ["Ancient", "1850s", "Contemporary", "Future"]
-  end
-
   def list_categories(campaign_id), do: list_categories(campaign_id, nil)
 
   def list_categories(campaign_id, search) do

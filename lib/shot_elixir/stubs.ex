@@ -1,10 +1,3 @@
-# Placeholder modules to avoid compilation errors
-# These will be replaced with full implementations in Phase 1
-
-# Factions and Junctures moved to separate files in factions/ and junctures/ directories
-
-# Schticks moved to schticks/ directory
-
 defmodule ShotElixir.Schticks.CharacterSchtick do
   use Ecto.Schema
   @primary_key {:id, :id, autogenerate: true}
@@ -14,11 +7,6 @@ defmodule ShotElixir.Schticks.CharacterSchtick do
     timestamps(inserted_at: :created_at, updated_at: :updated_at, type: :utc_datetime)
   end
 end
-
-# Moved to weapons/weapon.ex - remove from stubs
-# defmodule ShotElixir.Weapons do
-#   # Weapon module moved to separate file
-# end
 
 defmodule ShotElixir.Weapons.Carry do
   use Ecto.Schema
@@ -30,7 +18,3 @@ defmodule ShotElixir.Weapons.Carry do
     timestamps(inserted_at: :created_at, updated_at: :updated_at, type: :utc_datetime)
   end
 end
-
-# Sites moved to sites/ directory
-
-# Parties moved to parties/ directory

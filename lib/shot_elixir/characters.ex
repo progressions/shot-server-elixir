@@ -18,15 +18,6 @@ defmodule ShotElixir.Characters do
 
   # Character types are defined in the database enum
 
-  def list_characters(campaign_id) do
-    query =
-      from c in Character,
-        where: c.campaign_id == ^campaign_id and c.active == true,
-        preload: [:image_positions]
-
-    Repo.all(query)
-  end
-
   def list_campaign_characters(campaign_id, params \\ %{}, current_user \\ nil) do
     require Logger
     Logger.debug("Characters.list_campaign_characters called with params: #{inspect(params)}")
@@ -513,20 +504,6 @@ defmodule ShotElixir.Characters do
         character
         |> Repo.preload([:image_positions, :weapons, :schticks, :parties, :sites])
         |> ImageLoader.load_image_url("Character")
-    end
-  end
-
-  @doc """
-  Find or create a character by name and campaign_id.
-  Used by Notion sync to ensure characters exist before updating from Notion.
-  """
-  def find_or_create_by_name_and_campaign(name, campaign_id) do
-    case Repo.get_by(Character, name: name, campaign_id: campaign_id) do
-      nil ->
-        create_character(%{name: name, campaign_id: campaign_id})
-
-      character ->
-        {:ok, character}
     end
   end
 

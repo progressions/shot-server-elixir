@@ -88,22 +88,6 @@ defmodule ShotElixir.Media.MediaImage do
   end
 
   @doc """
-  Changeset for creating an uploaded image record.
-  """
-  def upload_changeset(attrs) do
-    %__MODULE__{}
-    |> changeset(Map.put(attrs, :source, "upload"))
-  end
-
-  @doc """
-  Changeset for creating an AI-generated image record.
-  """
-  def ai_generated_changeset(attrs) do
-    %__MODULE__{}
-    |> changeset(Map.put(attrs, :source, "ai_generated"))
-  end
-
-  @doc """
   Changeset for attaching an orphan image to an entity.
   """
   def attach_changeset(image, entity_type, entity_id, blob_id \\ nil) do
@@ -133,13 +117,6 @@ defmodule ShotElixir.Media.MediaImage do
   """
   def valid_entity_types do
     ["Character", "Vehicle", "Weapon", "Schtick", "Site", "Faction", "Party", "User"]
-  end
-
-  @doc """
-  Returns valid source types.
-  """
-  def valid_sources do
-    @sources
   end
 
   @doc """

@@ -12,18 +12,6 @@ defmodule ShotElixir.Sites do
   alias ShotElixir.Workers.SyncSiteToNotionWorker
   use ShotElixir.Models.Broadcastable
 
-  def list_sites(campaign_id) do
-    query =
-      from s in Site,
-        where: s.campaign_id == ^campaign_id and s.active == true,
-        order_by: [asc: fragment("lower(?)", s.name)],
-        preload: [:faction, :juncture, :image_positions]
-
-    query
-    |> Repo.all()
-    |> ImageLoader.load_image_urls("Site")
-  end
-
   def list_campaign_sites(campaign_id, params \\ %{}, _current_user \\ nil) do
     # Get pagination parameters - handle both string and integer params
     per_page =

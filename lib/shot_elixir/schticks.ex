@@ -206,38 +206,6 @@ defmodule ShotElixir.Schticks do
     }
   end
 
-  # Legacy function for backward compatibility
-  def list_schticks(campaign_id, filters \\ %{}) do
-    query =
-      from s in Schtick,
-        where: s.campaign_id == ^campaign_id and s.active == true,
-        order_by: [asc: s.category, asc: fragment("lower(?)", s.name)]
-
-    query = apply_legacy_filters(query, filters)
-
-    query
-    |> preload_prerequisites()
-    |> Repo.all()
-  end
-
-  defp apply_legacy_filters(query, filters) do
-    query
-    |> filter_by_category(filters["category"])
-    |> filter_by_path(filters["path"])
-  end
-
-  defp filter_by_category(query, nil), do: query
-
-  defp filter_by_category(query, category) do
-    from s in query, where: s.category == ^category
-  end
-
-  defp filter_by_path(query, nil), do: query
-
-  defp filter_by_path(query, path) do
-    from s in query, where: s.path == ^path
-  end
-
   defp apply_visibility_filter(query, _params) do
     # Always show only active schticks
     from s in query, where: s.active == true
@@ -319,13 +287,6 @@ defmodule ShotElixir.Schticks do
       _ ->
         order_by(query, [s], desc: s.created_at, asc: s.id)
     end
-  end
-
-  defp preload_prerequisites(query) do
-    from s in query,
-      left_join: p in Schtick,
-      on: s.prerequisite_id == p.id,
-      preload: [prerequisite: p]
   end
 
   def get_schtick!(id) do
@@ -419,25 +380,6 @@ defmodule ShotElixir.Schticks do
         {:error, :schtick, changeset, _} -> {:error, changeset}
       end
     end
-  end
-
-  def get_prerequisite_tree(schtick_id) do
-    with schtick when not is_nil(schtick) <- get_schtick(schtick_id) do
-      build_tree(schtick)
-    else
-      nil -> {:error, :not_found}
-    end
-  end
-
-  defp build_tree(nil), do: nil
-
-  defp build_tree(schtick) do
-    %{
-      id: schtick.id,
-      name: schtick.name,
-      category: schtick.category,
-      prerequisite: build_tree(schtick.prerequisite)
-    }
   end
 
   # Get categories for a campaign

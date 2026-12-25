@@ -206,17 +206,6 @@ defmodule ShotElixirWeb.CampaignChannel do
   end
 
   @doc """
-  Broadcasts a fight change event.
-  """
-  def broadcast_fight_change(campaign_id, fight_id, action) do
-    broadcast_update(campaign_id, "fight_#{action}", %{
-      fight_id: fight_id,
-      action: action,
-      timestamp: DateTime.utc_now()
-    })
-  end
-
-  @doc """
   Broadcasts AI image generation status.
   Status can be 'preview_ready' with json, or 'error' with error message.
   """

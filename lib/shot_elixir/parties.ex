@@ -588,21 +588,6 @@ defmodule ShotElixir.Parties do
     end
   end
 
-  def get_membership_by_party_and_member(party_id, character_id, vehicle_id) do
-    query =
-      from m in Membership,
-        where: m.party_id == ^party_id
-
-    query =
-      if character_id do
-        where(query, [m], m.character_id == ^character_id)
-      else
-        where(query, [m], m.vehicle_id == ^vehicle_id)
-      end
-
-    Repo.one(query)
-  end
-
   def list_party_memberships(party_id) do
     query =
       from m in Membership,
@@ -873,14 +858,6 @@ defmodule ShotElixir.Parties do
   end
 
   @doc """
-  Populates a slot with a vehicle.
-  Requires party_id to verify the slot belongs to the specified party.
-  """
-  def populate_slot_with_vehicle(party_id, slot_id, vehicle_id) do
-    update_slot(party_id, slot_id, %{"vehicle_id" => vehicle_id, "character_id" => nil})
-  end
-
-  @doc """
   Clears a slot (removes character/vehicle but keeps the slot).
   Requires party_id to verify the slot belongs to the specified party.
   """
@@ -918,24 +895,6 @@ defmodule ShotElixir.Parties do
       preload: [:character, :vehicle]
     )
     |> Repo.all()
-  end
-
-  @doc """
-  Gets a specific slot by ID.
-  """
-  def get_slot(slot_id) do
-    Membership
-    |> preload([:party, :character, :vehicle])
-    |> Repo.get(slot_id)
-  end
-
-  @doc """
-  Gets a specific slot by ID, raises if not found.
-  """
-  def get_slot!(slot_id) do
-    Membership
-    |> preload([:party, :character, :vehicle])
-    |> Repo.get!(slot_id)
   end
 
   @doc """

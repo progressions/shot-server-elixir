@@ -12,16 +12,6 @@ defmodule ShotElixir.Factions do
   alias ShotElixir.Workers.SyncFactionToNotionWorker
   use ShotElixir.Models.Broadcastable
 
-  def list_factions(campaign_id) do
-    query =
-      from f in Faction,
-        where: f.campaign_id == ^campaign_id and f.active == true,
-        order_by: [asc: fragment("lower(?)", f.name)],
-        preload: [:image_positions]
-
-    Repo.all(query)
-  end
-
   @doc """
   Get factions by a list of IDs, ordered by name (case-insensitive).
   Returns only id and name fields like Rails FactionLiteSerializer.

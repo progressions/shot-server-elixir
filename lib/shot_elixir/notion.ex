@@ -204,17 +204,6 @@ defmodule ShotElixir.Notion do
     }
   end
 
-  def list_sync_logs_for_character(character_id, params \\ %{}) do
-    list_sync_logs("character", character_id, params)
-  end
-
-  @doc """
-  Gets a single sync log by ID.
-  """
-  def get_sync_log(id) do
-    Repo.get(NotionSyncLog, id)
-  end
-
   @doc """
   Gets a sync log by ID, scoped to an entity.
   """
@@ -222,10 +211,6 @@ defmodule ShotElixir.Notion do
     NotionSyncLog
     |> where([l], l.id == ^log_id and l.entity_type == ^entity_type and l.entity_id == ^entity_id)
     |> Repo.one()
-  end
-
-  def get_sync_log_for_character(character_id, log_id) do
-    get_sync_log_for_entity("character", character_id, log_id)
   end
 
   @doc """
@@ -250,10 +235,6 @@ defmodule ShotElixir.Notion do
       |> Repo.delete_all()
 
     {:ok, count}
-  end
-
-  def prune_sync_logs_for_character(character_id, opts \\ []) do
-    prune_sync_logs("character", character_id, opts)
   end
 
   # Sets the campaign's notion_status to "needs_attention" when a sync fails.

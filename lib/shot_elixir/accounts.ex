@@ -313,10 +313,6 @@ defmodule ShotElixir.Accounts do
     Repo.get_by(User, email: email)
   end
 
-  def get_user_by_jti(jti) when is_binary(jti) do
-    Repo.get_by(User, jti: jti)
-  end
-
   def get_user_by_confirmation_token(token) when is_binary(token) do
     Repo.get_by(User, confirmation_token: token)
   end
@@ -542,10 +538,6 @@ defmodule ShotElixir.Accounts do
     |> Repo.update()
   end
 
-  def change_user(%User{} = user, attrs \\ %{}) do
-    User.changeset(user, attrs)
-  end
-
   @lockout_duration_seconds 900
 
   def authenticate_user(email, password) do
@@ -604,12 +596,6 @@ defmodule ShotElixir.Accounts do
       result ->
         result
     end
-  end
-
-  def lock_user(%User{} = user) do
-    user
-    |> Ecto.Changeset.change(locked_at: NaiveDateTime.utc_now())
-    |> Repo.update()
   end
 
   def unlock_user(%User{} = user) do
@@ -999,17 +985,6 @@ defmodule ShotElixir.Accounts do
       order_by: [desc: s.inserted_at]
     )
     |> Repo.all()
-  end
-
-  @doc """
-  Gets a single CLI session by ID for a user.
-  Returns nil if not found or doesn't belong to user.
-  """
-  def get_cli_session(%User{id: user_id}, session_id) do
-    from(s in CliSession,
-      where: s.id == ^session_id and s.user_id == ^user_id
-    )
-    |> Repo.one()
   end
 
   defp parse_positive_int(nil, default, _max), do: default

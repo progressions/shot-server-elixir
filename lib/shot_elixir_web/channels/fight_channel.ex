@@ -254,26 +254,6 @@ defmodule ShotElixirWeb.FightChannel do
     )
   end
 
-  @doc """
-  Broadcasts shot changes.
-  """
-  def broadcast_shot_change(fight_id, shot_id, action) do
-    broadcast_fight_update(fight_id, "shot_#{action}", %{
-      shot_id: shot_id,
-      action: action,
-      timestamp: DateTime.utc_now()
-    })
-  end
-
-  @doc """
-  Broadcasts that the fight has been touched (updated).
-  """
-  def broadcast_fight_touched(fight_id) do
-    broadcast_fight_update(fight_id, "fight_touched", %{
-      timestamp: DateTime.utc_now()
-    })
-  end
-
   # =============================================================================
   # Location Broadcasts
   # =============================================================================
