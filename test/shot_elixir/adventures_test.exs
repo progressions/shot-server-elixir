@@ -472,34 +472,133 @@ defmodule ShotElixir.AdventuresTest do
       assert length(duplicated.fight_ids) == 5
       assert dup_queries < 60
     end
+
+    test "update_adventure/2 uses ID-only selects and bulk Repo.delete_all when swapping or removing associations",
+         %{campaign: campaign, user: user} do
+      {:ok, adventure} =
+        Adventures.create_adventure(%{
+          name: "Bulk Delete Sync Adventure",
+          campaign_id: campaign.id,
+          user_id: user.id
+        })
+
+      heroes =
+        for i <- 1..6 do
+          {:ok, c} = Characters.create_character(%{name: "Hero #{i}", campaign_id: campaign.id})
+          c.id
+        end
+
+      villains =
+        for i <- 1..6 do
+          {:ok, c} =
+            Characters.create_character(%{name: "Villain #{i}", campaign_id: campaign.id})
+
+          c.id
+        end
+
+      fights =
+        for i <- 1..6 do
+          {:ok, f} = Fights.create_fight(%{name: "Fight #{i}", campaign_id: campaign.id})
+          f.id
+        end
+
+      {:ok, populated} =
+        Adventures.update_adventure(adventure, %{
+          "character_ids" => Enum.take(heroes, 5),
+          "villain_ids" => Enum.take(villains, 5),
+          "fight_ids" => Enum.take(fights, 5)
+        })
+
+      # Swap: keep 1, remove 4, add 1 across all three association types (12 removals, 3 inserts).
+      # Should execute only 3 bulk DELETE queries (one per join table) instead of 12 individual deletes,
+      # and avoid preloading full character/fight structs during sync_*.
+      {swap_sqls, {:ok, swapped}} =
+        capture_queries(fn ->
+          Adventures.update_adventure(populated, %{
+            "character_ids" => [hd(heroes), List.last(heroes)],
+            "villain_ids" => [hd(villains), List.last(villains)],
+            "fight_ids" => [hd(fights), List.last(fights)]
+          })
+        end)
+
+      assert Enum.map(swapped.adventure_characters, & &1.character_id) |> MapSet.new() ==
+               MapSet.new([hd(heroes), List.last(heroes)])
+
+      assert Enum.map(swapped.adventure_villains, & &1.character_id) |> MapSet.new() ==
+               MapSet.new([hd(villains), List.last(villains)])
+
+      assert Enum.map(swapped.adventure_fights, & &1.fight_id) |> MapSet.new() ==
+               MapSet.new([hd(fights), List.last(fights)])
+
+      delete_count = Enum.count(swap_sqls, &String.starts_with?(&1, "DELETE"))
+      assert delete_count == 3
+      assert length(swap_sqls) <= 22
+
+      # No-op sync: same IDs should issue zero DELETE and zero INSERT queries.
+      {noop_sqls, {:ok, unchanged}} =
+        capture_queries(fn ->
+          Adventures.update_adventure(swapped, %{
+            "character_ids" => [hd(heroes), List.last(heroes)],
+            "villain_ids" => [hd(villains), List.last(villains)],
+            "fight_ids" => [hd(fights), List.last(fights)]
+          })
+        end)
+
+      assert length(unchanged.adventure_characters) == 2
+      assert Enum.count(noop_sqls, &String.starts_with?(&1, "DELETE")) == 0
+      assert Enum.count(noop_sqls, &String.starts_with?(&1, "INSERT")) == 0
+      assert length(noop_sqls) <= 16
+
+      # Clear all associations: 6 removals across 3 tables -> 3 bulk DELETEs, zero INSERTs.
+      {clear_sqls, {:ok, cleared}} =
+        capture_queries(fn ->
+          Adventures.update_adventure(unchanged, %{
+            "character_ids" => [],
+            "villain_ids" => [],
+            "fight_ids" => []
+          })
+        end)
+
+      assert cleared.adventure_characters == []
+      assert cleared.adventure_villains == []
+      assert cleared.adventure_fights == []
+      assert Enum.count(clear_sqls, &String.starts_with?(&1, "DELETE")) == 3
+      assert Enum.count(clear_sqls, &String.starts_with?(&1, "INSERT")) == 0
+      assert length(clear_sqls) <= 15
+    end
   end
 
   defp count_queries(fun) do
+    {queries, result} = capture_queries(fun)
+    {length(queries), result}
+  end
+
+  defp capture_queries(fun) do
     caller = self()
     handler = "adventure-query-count-#{System.unique_integer()}"
 
     :telemetry.attach(
       handler,
       [:shot_elixir, :repo, :query],
-      fn _event, _measurements, _meta, _config ->
-        if self() == caller, do: send(caller, :repo_query)
+      fn _event, _measurements, meta, _config ->
+        if self() == caller, do: send(caller, {:repo_query, meta.query})
       end,
       nil
     )
 
     try do
       result = fun.()
-      {drain_query_count(0), result}
+      {drain_queries([]), result}
     after
       :telemetry.detach(handler)
     end
   end
 
-  defp drain_query_count(acc) do
+  defp drain_queries(acc) do
     receive do
-      :repo_query -> drain_query_count(acc + 1)
+      {:repo_query, query} -> drain_queries([query | acc])
     after
-      0 -> acc
+      0 -> Enum.reverse(acc)
     end
   end
 end
