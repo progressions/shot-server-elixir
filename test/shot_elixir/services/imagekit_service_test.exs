@@ -1,7 +1,28 @@
 defmodule ShotElixir.Services.ImagekitServiceTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
   alias ShotElixir.Services.ImagekitService
+
+  setup do
+    original_imagekit = Application.get_env(:shot_elixir, :imagekit)
+    original_env = Application.get_env(:shot_elixir, :environment)
+
+    on_exit(fn ->
+      if is_nil(original_imagekit) do
+        Application.delete_env(:shot_elixir, :imagekit)
+      else
+        Application.put_env(:shot_elixir, :imagekit, original_imagekit)
+      end
+
+      if is_nil(original_env) do
+        Application.delete_env(:shot_elixir, :environment)
+      else
+        Application.put_env(:shot_elixir, :environment, original_env)
+      end
+    end)
+
+    :ok
+  end
 
   describe "generate_url/2" do
     test "generates URL with default transformation" do
@@ -110,6 +131,19 @@ defmodule ShotElixir.Services.ImagekitServiceTest do
     test "returns nil for invalid metadata" do
       assert nil == ImagekitService.generate_url_from_metadata(%{})
       assert nil == ImagekitService.generate_url_from_metadata(%{"other" => "data"})
+    end
+  end
+
+  describe "url_endpoint/0" do
+    test "uses :shot_elixir :environment and falls back to compile-time env when unset" do
+      Application.put_env(:shot_elixir, :imagekit, id: "test-id")
+      Application.put_env(:shot_elixir, :environment, :prod)
+
+      assert ImagekitService.url_endpoint() == "https://ik.imagekit.io/test-id/chi-war-prod"
+
+      Application.delete_env(:shot_elixir, :environment)
+
+      assert ImagekitService.url_endpoint() == "https://ik.imagekit.io/test-id/chi-war-test"
     end
   end
 end

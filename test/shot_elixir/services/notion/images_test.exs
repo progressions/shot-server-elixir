@@ -32,6 +32,7 @@ defmodule ShotElixir.Services.Notion.ImagesTest do
   setup do
     original_imagekit_config = Application.get_env(:shot_elixir, :imagekit)
     original_notion_client = Application.get_env(:shot_elixir, :notion_client)
+    original_environment = Application.get_env(:shot_elixir, :environment)
 
     Application.put_env(:shot_elixir, :notion_client, NotionClientStub)
 
@@ -43,6 +44,7 @@ defmodule ShotElixir.Services.Notion.ImagesTest do
     on_exit(fn ->
       restore_env(:notion_client, original_notion_client)
       restore_env(:imagekit, original_imagekit_config)
+      restore_env(:environment, original_environment)
     end)
 
     :ok
@@ -55,6 +57,26 @@ defmodule ShotElixir.Services.Notion.ImagesTest do
       Images.import_block_images_with_children("page-1", [block], "token", repo: RepoStub)
 
     assert image_urls["child-1"] ==
+             "https://ik.imagekit.io/test/chi-war-test/notion/child-1.jpg"
+  end
+
+  test "uses configured :environment and falls back to compile-time env when unset" do
+    block = %{"id" => "parent-1", "type" => "bulleted_list_item", "has_children" => true}
+
+    Application.put_env(:shot_elixir, :environment, :prod)
+
+    {prod_urls, _} =
+      Images.import_block_images_with_children("page-1", [block], "token", repo: RepoStub)
+
+    assert prod_urls["child-1"] ==
+             "https://ik.imagekit.io/test/chi-war-prod/notion/child-1.jpg"
+
+    Application.delete_env(:shot_elixir, :environment)
+
+    {fallback_urls, _} =
+      Images.import_block_images_with_children("page-1", [block], "token", repo: RepoStub)
+
+    assert fallback_urls["child-1"] ==
              "https://ik.imagekit.io/test/chi-war-test/notion/child-1.jpg"
   end
 

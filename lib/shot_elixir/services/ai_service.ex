@@ -29,6 +29,8 @@ defmodule ShotElixir.Services.AiService do
   alias ShotElixir.Campaigns
   alias ShotElixir.Adventures
 
+  @compile_env Mix.env()
+
   @doc """
   Generates a new character using AI based on a description.
 
@@ -307,7 +309,7 @@ defmodule ShotElixir.Services.AiService do
   end
 
   defp environment do
-    Application.get_env(:shot_elixir, :environment) || Mix.env() |> to_string()
+    (Application.get_env(:shot_elixir, :environment) || @compile_env) |> to_string()
   end
 
   # Get entity by type and ID

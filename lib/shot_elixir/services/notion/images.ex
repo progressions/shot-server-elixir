@@ -16,6 +16,8 @@ defmodule ShotElixir.Services.Notion.Images do
   alias ShotElixir.Services.ImagekitService
   alias ShotElixir.Services.Notion.Config
 
+  @compile_env Mix.env()
+
   @trusted_image_domains [
     ~r/^prod-files-secure\.s3\.us-west-2\.amazonaws\.com$/,
     ~r/^s3\.us-west-2\.amazonaws\.com$/,
@@ -383,7 +385,7 @@ defmodule ShotElixir.Services.Notion.Images do
   end
 
   defp environment do
-    Application.get_env(:shot_elixir, :environment) || "dev"
+    (Application.get_env(:shot_elixir, :environment) || @compile_env) |> to_string()
   end
 
   defp download_and_attach_image(url, %Character{} = character) do
@@ -505,7 +507,7 @@ defmodule ShotElixir.Services.Notion.Images do
 
   defp upload_and_attach(final_path, extension, character) do
     case ShotElixir.Services.ImagekitService.upload_file(final_path, %{
-           folder: "/chi-war-#{Mix.env()}/characters",
+           folder: "/chi-war-#{environment()}/characters",
            file_name: "#{character.id}#{extension}",
            auto_tag: true,
            max_tags: 10,

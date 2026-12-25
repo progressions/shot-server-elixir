@@ -8,6 +8,7 @@ defmodule ShotElixir.Services.ImagekitService do
 
   @base_url "https://api.imagekit.io/v1"
   @upload_url "https://upload.imagekit.io/api/v1/files/upload"
+  @compile_env Mix.env()
 
   @doc """
   Uploads a file to ImageKit.
@@ -580,9 +581,10 @@ defmodule ShotElixir.Services.ImagekitService do
   end
 
   defp environment do
-    config()[:environment] ||
-      Application.get_env(:shot_elixir, :environment) ||
-      Mix.env() |> to_string()
+    (config()[:environment] ||
+       Application.get_env(:shot_elixir, :environment) ||
+       @compile_env)
+    |> to_string()
   end
 
   defp config do
