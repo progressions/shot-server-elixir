@@ -38,6 +38,10 @@ else
     pool_size: System.schedulers_online() * 2
 end
 
+# Use the minimum bcrypt cost (4 rounds vs default 12 — 256x faster per hash)
+# in tests. Over 350 test setups/cases create users through password hashing.
+config :bcrypt_elixir, :log_rounds, 4
+
 config :shot_elixir, ShotElixir.Guardian,
   secret_key: "test-only-guardian-secret-key-do-not-use-in-production-0000000000000000"
 
