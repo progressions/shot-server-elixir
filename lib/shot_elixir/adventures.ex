@@ -436,24 +436,24 @@ defmodule ShotElixir.Adventures do
           queue_image_copy(adventure, new_adventure)
 
           # Copy character associations with error handling
-          Enum.each(list_adventure_characters(adventure.id), fn ac ->
-            case insert_adventure_character(new_adventure.id, ac.character_id) do
+          Enum.each(list_adventure_character_ids(adventure.id), fn character_id ->
+            case insert_adventure_character(new_adventure.id, character_id) do
               {:ok, _} -> :ok
               {:error, changeset} -> Repo.rollback({:character_copy_failed, changeset})
             end
           end)
 
           # Copy villain associations with error handling
-          Enum.each(list_adventure_villains(adventure.id), fn av ->
-            case insert_adventure_villain(new_adventure.id, av.character_id) do
+          Enum.each(list_adventure_villain_ids(adventure.id), fn character_id ->
+            case insert_adventure_villain(new_adventure.id, character_id) do
               {:ok, _} -> :ok
               {:error, changeset} -> Repo.rollback({:villain_copy_failed, changeset})
             end
           end)
 
           # Copy fight associations with error handling
-          Enum.each(list_adventure_fights(adventure.id), fn af ->
-            case insert_adventure_fight(new_adventure.id, af.fight_id) do
+          Enum.each(list_adventure_fight_ids(adventure.id), fn fight_id ->
+            case insert_adventure_fight(new_adventure.id, fight_id) do
               {:ok, _} -> :ok
               {:error, changeset} -> Repo.rollback({:fight_copy_failed, changeset})
             end
@@ -563,19 +563,31 @@ defmodule ShotElixir.Adventures do
     |> Repo.all()
   end
 
+  defp list_adventure_character_ids(adventure_id) do
+    from(ac in AdventureCharacter,
+      where: ac.adventure_id == ^adventure_id,
+      select: ac.character_id
+    )
+    |> Repo.all()
+  end
+
   defp sync_characters(adventure, character_ids) when is_list(character_ids) do
-    current = list_adventure_characters(adventure.id)
+    existing_ids = list_adventure_character_ids(adventure.id)
+    target_set = MapSet.new(character_ids)
+    existing_set = MapSet.new(existing_ids)
 
-    # Remove characters not in new list
-    current
-    |> Enum.filter(fn ac -> ac.character_id not in character_ids end)
-    |> Enum.each(fn ac -> Repo.delete(ac) end)
+    ids_to_remove = Enum.reject(existing_ids, &MapSet.member?(target_set, &1))
 
-    # Add new characters
-    existing_ids = Enum.map(current, & &1.character_id)
+    if ids_to_remove != [] do
+      from(ac in AdventureCharacter,
+        where: ac.adventure_id == ^adventure.id and ac.character_id in ^ids_to_remove
+      )
+      |> Repo.delete_all()
+    end
 
     character_ids
-    |> Enum.filter(fn id -> id not in existing_ids end)
+    |> Enum.uniq()
+    |> Enum.reject(&MapSet.member?(existing_set, &1))
     |> Enum.each(fn id -> insert_adventure_character(adventure.id, id) end)
 
     adventure
@@ -640,17 +652,31 @@ defmodule ShotElixir.Adventures do
     |> Repo.all()
   end
 
+  defp list_adventure_villain_ids(adventure_id) do
+    from(av in AdventureVillain,
+      where: av.adventure_id == ^adventure_id,
+      select: av.character_id
+    )
+    |> Repo.all()
+  end
+
   defp sync_villains(adventure, villain_ids) when is_list(villain_ids) do
-    current = list_adventure_villains(adventure.id)
+    existing_ids = list_adventure_villain_ids(adventure.id)
+    target_set = MapSet.new(villain_ids)
+    existing_set = MapSet.new(existing_ids)
 
-    current
-    |> Enum.filter(fn av -> av.character_id not in villain_ids end)
-    |> Enum.each(fn av -> Repo.delete(av) end)
+    ids_to_remove = Enum.reject(existing_ids, &MapSet.member?(target_set, &1))
 
-    existing_ids = Enum.map(current, & &1.character_id)
+    if ids_to_remove != [] do
+      from(av in AdventureVillain,
+        where: av.adventure_id == ^adventure.id and av.character_id in ^ids_to_remove
+      )
+      |> Repo.delete_all()
+    end
 
     villain_ids
-    |> Enum.filter(fn id -> id not in existing_ids end)
+    |> Enum.uniq()
+    |> Enum.reject(&MapSet.member?(existing_set, &1))
     |> Enum.each(fn id -> insert_adventure_villain(adventure.id, id) end)
 
     adventure
@@ -712,17 +738,31 @@ defmodule ShotElixir.Adventures do
     |> Repo.all()
   end
 
+  defp list_adventure_fight_ids(adventure_id) do
+    from(af in AdventureFight,
+      where: af.adventure_id == ^adventure_id,
+      select: af.fight_id
+    )
+    |> Repo.all()
+  end
+
   defp sync_fights(adventure, fight_ids) when is_list(fight_ids) do
-    current = list_adventure_fights(adventure.id)
+    existing_ids = list_adventure_fight_ids(adventure.id)
+    target_set = MapSet.new(fight_ids)
+    existing_set = MapSet.new(existing_ids)
 
-    current
-    |> Enum.filter(fn af -> af.fight_id not in fight_ids end)
-    |> Enum.each(fn af -> Repo.delete(af) end)
+    ids_to_remove = Enum.reject(existing_ids, &MapSet.member?(target_set, &1))
 
-    existing_ids = Enum.map(current, & &1.fight_id)
+    if ids_to_remove != [] do
+      from(af in AdventureFight,
+        where: af.adventure_id == ^adventure.id and af.fight_id in ^ids_to_remove
+      )
+      |> Repo.delete_all()
+    end
 
     fight_ids
-    |> Enum.filter(fn id -> id not in existing_ids end)
+    |> Enum.uniq()
+    |> Enum.reject(&MapSet.member?(existing_set, &1))
     |> Enum.each(fn id -> insert_adventure_fight(adventure.id, id) end)
 
     adventure
