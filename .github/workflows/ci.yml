@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [master, main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   ELIXIR_VERSION: "1.20.5"
   OTP_VERSION: "28.5"
@@ -14,39 +18,7 @@ jobs:
   format:
     name: Check Formatting
     runs-on: ubuntu-latest
-
-    env:
-      MIX_ENV: dev
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Elixir
-        uses: erlef/setup-beam@v1
-        with:
-          elixir-version: ${{ env.ELIXIR_VERSION }}
-          otp-version: ${{ env.OTP_VERSION }}
-
-      - name: Cache deps
-        uses: actions/cache@v4
-        with:
-          path: |
-            deps
-            _build
-          key: ${{ runner.os }}-mix-dev-${{ hashFiles('**/mix.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-mix-dev-
-
-      - name: Install dependencies
-        run: mix deps.get
-
-      - name: Check formatting
-        run: mix format --check-formatted
-
-  compile:
-    name: Compile with Warnings
-    runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     env:
       MIX_ENV: test
@@ -62,16 +34,54 @@ jobs:
           otp-version: ${{ env.OTP_VERSION }}
 
       - name: Cache deps
+        id: cache-deps
+        uses: actions/cache@v4
+        with:
+          path: deps
+          key: ${{ runner.os }}-mix-deps-${{ env.ELIXIR_VERSION }}-${{ env.OTP_VERSION }}-${{ hashFiles('**/mix.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-mix-deps-${{ env.ELIXIR_VERSION }}-${{ env.OTP_VERSION }}-
+            ${{ runner.os }}-mix-deps-
+
+      - name: Install dependencies
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        run: mix deps.get
+
+      - name: Check formatting
+        run: mix format --check-formatted
+
+  compile:
+    name: Compile with Warnings
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      MIX_ENV: test
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Elixir
+        uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ env.ELIXIR_VERSION }}
+          otp-version: ${{ env.OTP_VERSION }}
+
+      - name: Cache deps and build
+        id: cache-build
         uses: actions/cache@v4
         with:
           path: |
             deps
             _build
-          key: ${{ runner.os }}-mix-test-${{ hashFiles('**/mix.lock') }}
+          key: ${{ runner.os }}-mix-test-${{ env.ELIXIR_VERSION }}-${{ env.OTP_VERSION }}-${{ hashFiles('**/mix.lock') }}
           restore-keys: |
+            ${{ runner.os }}-mix-test-${{ env.ELIXIR_VERSION }}-${{ env.OTP_VERSION }}-
             ${{ runner.os }}-mix-test-
 
       - name: Install dependencies
+        if: steps.cache-build.outputs.cache-hit != 'true'
         run: mix deps.get
 
       - name: Compile with warnings as errors
@@ -80,7 +90,7 @@ jobs:
   test:
     name: Test (Partition ${{ matrix.partition }})
     runs-on: ubuntu-latest
-    needs: compile
+    timeout-minutes: 15
 
     strategy:
       fail-fast: false
@@ -94,7 +104,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -103,9 +113,9 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 15
 
     steps:
       - name: Checkout code
@@ -117,17 +127,20 @@ jobs:
           elixir-version: ${{ env.ELIXIR_VERSION }}
           otp-version: ${{ env.OTP_VERSION }}
 
-      - name: Cache deps
-        uses: actions/cache@v4
+      - name: Restore deps and build cache
+        id: cache-build
+        uses: actions/cache/restore@v4
         with:
           path: |
             deps
             _build
-          key: ${{ runner.os }}-mix-test-${{ hashFiles('**/mix.lock') }}
+          key: ${{ runner.os }}-mix-test-${{ env.ELIXIR_VERSION }}-${{ env.OTP_VERSION }}-${{ hashFiles('**/mix.lock') }}
           restore-keys: |
+            ${{ runner.os }}-mix-test-${{ env.ELIXIR_VERSION }}-${{ env.OTP_VERSION }}-
             ${{ runner.os }}-mix-test-
 
       - name: Install dependencies
+        if: steps.cache-build.outputs.cache-hit != 'true'
         run: mix deps.get
 
       - name: Setup test database
