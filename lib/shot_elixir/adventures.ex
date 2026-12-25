@@ -437,7 +437,7 @@ defmodule ShotElixir.Adventures do
 
           # Copy character associations with error handling
           Enum.each(list_adventure_characters(adventure.id), fn ac ->
-            case add_character(new_adventure.id, ac.character_id) do
+            case insert_adventure_character(new_adventure.id, ac.character_id) do
               {:ok, _} -> :ok
               {:error, changeset} -> Repo.rollback({:character_copy_failed, changeset})
             end
@@ -445,7 +445,7 @@ defmodule ShotElixir.Adventures do
 
           # Copy villain associations with error handling
           Enum.each(list_adventure_villains(adventure.id), fn av ->
-            case add_villain(new_adventure.id, av.character_id) do
+            case insert_adventure_villain(new_adventure.id, av.character_id) do
               {:ok, _} -> :ok
               {:error, changeset} -> Repo.rollback({:villain_copy_failed, changeset})
             end
@@ -453,7 +453,7 @@ defmodule ShotElixir.Adventures do
 
           # Copy fight associations with error handling
           Enum.each(list_adventure_fights(adventure.id), fn af ->
-            case add_fight(new_adventure.id, af.fight_id) do
+            case insert_adventure_fight(new_adventure.id, af.fight_id) do
               {:ok, _} -> :ok
               {:error, changeset} -> Repo.rollback({:fight_copy_failed, changeset})
             end
@@ -513,12 +513,7 @@ defmodule ShotElixir.Adventures do
   end
 
   def add_character(adventure_id, character_id) when is_binary(adventure_id) do
-    attrs = %{"adventure_id" => adventure_id, "character_id" => character_id}
-
-    %AdventureCharacter{}
-    |> AdventureCharacter.changeset(attrs)
-    |> Repo.insert()
-    |> case do
+    case insert_adventure_character(adventure_id, character_id) do
       {:ok, _ac} ->
         broadcast_adventure_update(adventure_id)
         {:ok, get_adventure_with_ids!(adventure_id)}
@@ -526,6 +521,17 @@ defmodule ShotElixir.Adventures do
       error ->
         error
     end
+  end
+
+  # Insert only. The sync_* helpers use this because update_adventure/3 reloads
+  # and broadcasts once after every association is in place.
+  defp insert_adventure_character(adventure_id, character_id) do
+    %AdventureCharacter{}
+    |> AdventureCharacter.changeset(%{
+      "adventure_id" => adventure_id,
+      "character_id" => character_id
+    })
+    |> Repo.insert()
   end
 
   def remove_character(%Adventure{} = adventure, character_id) do
@@ -570,7 +576,7 @@ defmodule ShotElixir.Adventures do
 
     character_ids
     |> Enum.filter(fn id -> id not in existing_ids end)
-    |> Enum.each(fn id -> add_character(adventure.id, id) end)
+    |> Enum.each(fn id -> insert_adventure_character(adventure.id, id) end)
 
     adventure
   end
@@ -584,12 +590,7 @@ defmodule ShotElixir.Adventures do
   end
 
   def add_villain(adventure_id, character_id) when is_binary(adventure_id) do
-    attrs = %{"adventure_id" => adventure_id, "character_id" => character_id}
-
-    %AdventureVillain{}
-    |> AdventureVillain.changeset(attrs)
-    |> Repo.insert()
-    |> case do
+    case insert_adventure_villain(adventure_id, character_id) do
       {:ok, _av} ->
         broadcast_adventure_update(adventure_id)
         {:ok, get_adventure_with_ids!(adventure_id)}
@@ -597,6 +598,17 @@ defmodule ShotElixir.Adventures do
       error ->
         error
     end
+  end
+
+  # Insert only. The sync_* helpers use this because update_adventure/3 reloads
+  # and broadcasts once after every association is in place.
+  defp insert_adventure_villain(adventure_id, character_id) do
+    %AdventureVillain{}
+    |> AdventureVillain.changeset(%{
+      "adventure_id" => adventure_id,
+      "character_id" => character_id
+    })
+    |> Repo.insert()
   end
 
   def remove_villain(%Adventure{} = adventure, character_id) do
@@ -639,7 +651,7 @@ defmodule ShotElixir.Adventures do
 
     villain_ids
     |> Enum.filter(fn id -> id not in existing_ids end)
-    |> Enum.each(fn id -> add_villain(adventure.id, id) end)
+    |> Enum.each(fn id -> insert_adventure_villain(adventure.id, id) end)
 
     adventure
   end
@@ -653,12 +665,7 @@ defmodule ShotElixir.Adventures do
   end
 
   def add_fight(adventure_id, fight_id) when is_binary(adventure_id) do
-    attrs = %{"adventure_id" => adventure_id, "fight_id" => fight_id}
-
-    %AdventureFight{}
-    |> AdventureFight.changeset(attrs)
-    |> Repo.insert()
-    |> case do
+    case insert_adventure_fight(adventure_id, fight_id) do
       {:ok, _af} ->
         broadcast_adventure_update(adventure_id)
         {:ok, get_adventure_with_ids!(adventure_id)}
@@ -666,6 +673,14 @@ defmodule ShotElixir.Adventures do
       error ->
         error
     end
+  end
+
+  # Insert only. The sync_* helpers use this because update_adventure/3 reloads
+  # and broadcasts once after every association is in place.
+  defp insert_adventure_fight(adventure_id, fight_id) do
+    %AdventureFight{}
+    |> AdventureFight.changeset(%{"adventure_id" => adventure_id, "fight_id" => fight_id})
+    |> Repo.insert()
   end
 
   def remove_fight(%Adventure{} = adventure, fight_id) do
@@ -708,7 +723,7 @@ defmodule ShotElixir.Adventures do
 
     fight_ids
     |> Enum.filter(fn id -> id not in existing_ids end)
-    |> Enum.each(fn id -> add_fight(adventure.id, id) end)
+    |> Enum.each(fn id -> insert_adventure_fight(adventure.id, id) end)
 
     adventure
   end
