@@ -1,12 +1,16 @@
 defmodule ShotElixirWeb.AuthErrorHandler do
   import Plug.Conn
+  require Logger
 
   @behaviour Guardian.Plug.ErrorHandler
 
   @impl Guardian.Plug.ErrorHandler
   def auth_error(conn, {type, reason}, _opts) do
-    # Log the error for debugging
-    IO.inspect({type, reason}, label: "Auth error")
+    if is_atom(reason) do
+      Logger.warning("Authentication failed: type=#{inspect(type)} reason=#{inspect(reason)}")
+    else
+      Logger.warning("Authentication failed: type=#{inspect(type)}")
+    end
 
     message =
       case {type, reason} do
