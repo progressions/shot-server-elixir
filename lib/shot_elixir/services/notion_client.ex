@@ -92,19 +92,6 @@ defmodule ShotElixir.Services.NotionClient do
     end
   end
 
-  def database_query(database_id, opts \\ %{}) do
-    opts = normalize_opts(opts)
-    {token, opts} = Map.pop(opts, :token)
-
-    with :ok <- require_token(token) do
-      client(token)
-      |> Req.post!(url: "/databases/#{database_id}/query", json: opts)
-      |> Map.get(:body)
-    else
-      {:error, err} -> err
-    end
-  end
-
   def create_page(params) do
     params = normalize_opts(params)
     {token, params} = Map.pop(params, :token)

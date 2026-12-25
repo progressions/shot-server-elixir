@@ -133,35 +133,6 @@ defmodule ShotElixir.Services.ImageUploader do
   end
 
   @doc """
-  Downloads an image and uploads it to ImageKit in one operation.
-
-  Handles temporary file cleanup automatically.
-
-  ## Parameters
-    - url: The URL to download the image from
-    - entity_type: The entity type (e.g., "Character", "Weapon")
-    - entity_id: The entity's UUID
-
-  ## Returns
-    - `{:ok, upload_result}` on success with ImageKit upload response
-    - `{:error, reason}` on failure
-  """
-  def download_and_upload(url, entity_type, entity_id) do
-    with {:ok, temp_path} <- download_image(url),
-         result <- do_upload_and_cleanup(temp_path, entity_type, entity_id) do
-      result
-    end
-  end
-
-  defp do_upload_and_cleanup(temp_path, entity_type, entity_id) do
-    try do
-      upload_to_imagekit(temp_path, entity_type, entity_id)
-    after
-      File.rm(temp_path)
-    end
-  end
-
-  @doc """
   Pluralizes an entity type name for use in folder paths.
 
   ## Examples

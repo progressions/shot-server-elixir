@@ -91,17 +91,6 @@ defmodule ShotElixir.Encounters do
   end
 
   @doc """
-  Lists all tokens for a specific fight.
-  """
-  def list_tokens_for_fight(fight_id) do
-    PlayerViewToken
-    |> where([t], t.fight_id == ^fight_id)
-    |> order_by([t], desc: t.created_at)
-    |> Repo.all()
-    |> Repo.preload([:character, :user])
-  end
-
-  @doc """
   Lists valid (unexpired, unused) tokens for a specific fight.
   Returns one token per character (the most recent valid one).
   """
@@ -118,21 +107,6 @@ defmodule ShotElixir.Encounters do
     # Group by character and take only the most recent token per character
     |> Enum.group_by(& &1.character_id)
     |> Enum.map(fn {_char_id, tokens} -> List.first(tokens) end)
-  end
-
-  @doc """
-  Deletes expired tokens. Can be run periodically via Oban job.
-  Returns the number of deleted tokens.
-  """
-  def cleanup_expired_tokens do
-    now = DateTime.utc_now()
-
-    {count, _} =
-      PlayerViewToken
-      |> where([t], t.expires_at < ^now or t.used == true)
-      |> Repo.delete_all()
-
-    {:ok, count}
   end
 
   @doc """

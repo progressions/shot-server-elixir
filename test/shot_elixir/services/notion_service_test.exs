@@ -1279,17 +1279,56 @@ defmodule ShotElixir.Services.NotionServiceTest do
     end
 
     test "uses batch queries instead of N+1 queries", %{
-      faction: faction
+      faction: faction,
+      member1: member1,
+      member2: member2
     } do
-      # This test verifies the optimization works by ensuring no errors occur
-      # The actual batching is verified by the implementation using Repo.all with IN clause
-      {:ok, _updated_faction} =
-        NotionService.update_faction_from_notion(faction,
-          client: NotionClientStubFactionWithMembers
-        )
+      caller = self()
+      handler = "notion-faction-batch-query-#{System.unique_integer()}"
 
-      # If we get here without error, the batch query worked
-      assert true
+      :telemetry.attach(
+        handler,
+        [:shot_elixir, :repo, :query],
+        fn _event, _measurements, meta, _config ->
+          if self() == caller, do: send(caller, {:repo_query, meta.query})
+        end,
+        nil
+      )
+
+      try do
+        {:ok, _updated_faction} =
+          NotionService.update_faction_from_notion(faction,
+            client: NotionClientStubFactionWithMembers
+          )
+      after
+        :telemetry.detach(handler)
+      end
+
+      queries =
+        Stream.repeatedly(fn ->
+          receive do
+            {:repo_query, query} -> query
+          after
+            0 -> :done
+          end
+        end)
+        |> Enum.take_while(&(&1 != :done))
+
+      assert Repo.get(Character, member1.id).faction_id == faction.id
+      assert Repo.get(Character, member2.id).faction_id == faction.id
+
+      # Verify member lookup uses batched IN/ANY queries on characters instead of per-member SELECTs
+      batched_character_selects =
+        Enum.filter(queries, fn q ->
+          String.contains?(q, ~s(FROM "characters")) and String.contains?(q, "ANY($")
+        end)
+
+      assert length(batched_character_selects) >= 2
+
+      refute Enum.any?(
+               queries,
+               &String.contains?(&1, ~s[FROM "characters" AS c0 WHERE (c0."id" = $1)])
+             )
     end
   end
 

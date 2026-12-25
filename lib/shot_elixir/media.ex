@@ -169,24 +169,6 @@ defmodule ShotElixir.Media do
   end
 
   @doc """
-  Finds a media image by ActiveStorage blob ID.
-  """
-  def get_image_by_blob_id(blob_id) do
-    Repo.get_by(MediaImage, active_storage_blob_id: blob_id)
-  end
-
-  @doc """
-  Creates a new media image record for an uploaded image.
-  """
-  def create_uploaded_image(attrs) do
-    attrs = Map.put(attrs, :source, "upload")
-
-    %MediaImage{}
-    |> MediaImage.changeset(attrs)
-    |> Repo.insert()
-  end
-
-  @doc """
   Creates a new media image record for an AI-generated image.
   """
   def create_ai_image(attrs) do
@@ -632,15 +614,5 @@ defmodule ShotElixir.Media do
       {:ok, %{rows: rows}} -> Enum.map(rows, fn [name] -> name end)
       {:error, _} -> []
     end
-  end
-
-  @doc """
-  Updates the AI tags for an existing media image.
-  Used when fetching tags from ImageKit for existing images.
-  """
-  def update_ai_tags(%MediaImage{} = image, ai_tags) when is_list(ai_tags) do
-    image
-    |> MediaImage.changeset(%{ai_tags: ai_tags})
-    |> Repo.update()
   end
 end

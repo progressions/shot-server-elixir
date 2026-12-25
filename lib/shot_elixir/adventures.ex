@@ -13,27 +13,6 @@ defmodule ShotElixir.Adventures do
   use ShotElixir.Models.Broadcastable
 
   @doc """
-  Returns a list of adventures for a campaign.
-  """
-  def list_adventures(campaign_id) do
-    query =
-      from a in Adventure,
-        where: a.campaign_id == ^campaign_id and a.active == true,
-        order_by: [asc: fragment("lower(?)", a.name)],
-        preload: [
-          :user,
-          :image_positions,
-          adventure_characters: [:character],
-          adventure_villains: [:character],
-          adventure_fights: [:fight]
-        ]
-
-    query
-    |> Repo.all()
-    |> ImageLoader.load_image_urls("Adventure")
-  end
-
-  @doc """
   Returns paginated adventures for a campaign with filtering and sorting.
   """
   def list_campaign_adventures(campaign_id, params \\ %{}, _current_user \\ nil) do

@@ -11,16 +11,6 @@ defmodule ShotElixir.Vehicles do
   alias ShotElixir.Workers.ImageCopyWorker
   use ShotElixir.Models.Broadcastable
 
-  def list_vehicles(campaign_id) do
-    query =
-      from v in Vehicle,
-        where: v.campaign_id == ^campaign_id and v.active == true,
-        order_by: [asc: fragment("lower(?)", v.name)],
-        preload: [:image_positions]
-
-    Repo.all(query)
-  end
-
   def list_campaign_vehicles(campaign_id, params \\ %{}, _current_user \\ nil) do
     # Get pagination parameters - handle both string and integer params
     per_page =

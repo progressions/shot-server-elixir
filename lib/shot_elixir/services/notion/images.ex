@@ -133,25 +133,6 @@ defmodule ShotElixir.Services.Notion.Images do
 
   defp extract_image_url_with_type(_), do: {nil, false}
 
-  def import_block_images(notion_page_id, blocks, token) when is_list(blocks) do
-    {image_urls, _children_by_id} =
-      import_block_images_with_children(notion_page_id, blocks, token, [])
-
-    image_urls
-  end
-
-  def import_block_images(notion_page_id, blocks, token, opts) when is_list(blocks) do
-    opts =
-      Keyword.put_new_lazy(opts, :repo, fn ->
-        Application.get_env(:shot_elixir, :notion_repo)
-      end)
-
-    {image_urls, _children_by_id} =
-      import_block_images_with_children(notion_page_id, blocks, token, opts)
-
-    image_urls
-  end
-
   def import_block_images_with_children(notion_page_id, blocks, token, opts \\ [])
       when is_list(blocks) do
     opts =
