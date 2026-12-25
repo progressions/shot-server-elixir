@@ -413,4 +413,91 @@ defmodule ShotElixir.AdventuresTest do
       assert hd(result.adventures).name == "Visible Adventure"
     end
   end
+
+  describe "association sync query count" do
+    test "update_adventure/2 does not reload or broadcast per added association", %{
+      campaign: campaign,
+      user: user
+    } do
+      {:ok, adventure} =
+        Adventures.create_adventure(%{
+          name: "Batch Sync Adventure",
+          campaign_id: campaign.id,
+          user_id: user.id
+        })
+
+      heroes =
+        for i <- 1..5 do
+          {:ok, c} = Characters.create_character(%{name: "Hero #{i}", campaign_id: campaign.id})
+          c.id
+        end
+
+      villains =
+        for i <- 1..5 do
+          {:ok, c} = Characters.create_character(%{name: "Villain #{i}", campaign_id: campaign.id})
+          c.id
+        end
+
+      fights =
+        for i <- 1..5 do
+          {:ok, f} = Fights.create_fight(%{name: "Fight #{i}", campaign_id: campaign.id})
+          f.id
+        end
+
+      {queries, {:ok, updated}} =
+        count_queries(fn ->
+          Adventures.update_adventure(adventure, %{
+            "character_ids" => heroes,
+            "villain_ids" => villains,
+            "fight_ids" => fights
+          })
+        end)
+
+      assert length(updated.adventure_characters) == 5
+      assert length(updated.adventure_villains) == 5
+      assert length(updated.adventure_fights) == 5
+      # 1 update + 3 existing-list reads + 15 inserts + 1 final preload batch (~30 total).
+      # Before the fix, each of the 15 add_* calls also reloaded the adventure twice (>220 queries).
+      assert queries < 50
+
+      {dup_queries, {:ok, duplicated}} =
+        count_queries(fn ->
+          Adventures.duplicate_adventure(updated)
+        end)
+
+      assert length(duplicated.character_ids) == 5
+      assert length(duplicated.villain_ids) == 5
+      assert length(duplicated.fight_ids) == 5
+      assert dup_queries < 60
+    end
+  end
+
+  defp count_queries(fun) do
+    caller = self()
+    handler = "adventure-query-count-#{System.unique_integer()}"
+
+    :telemetry.attach(
+      handler,
+      [:shot_elixir, :repo, :query],
+      fn _event, _measurements, _meta, _config ->
+        if self() == caller, do: send(caller, :repo_query)
+      end,
+      nil
+    )
+
+    try do
+      result = fun.()
+      {drain_query_count(0), result}
+    after
+      :telemetry.detach(handler)
+    end
+  end
+
+  defp drain_query_count(acc) do
+    receive do
+      :repo_query -> drain_query_count(acc + 1)
+    after
+      0 -> acc
+    end
+  end
 end
