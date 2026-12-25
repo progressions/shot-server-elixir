@@ -527,7 +527,10 @@ defmodule ShotElixir.Adventures do
   # and broadcasts once after every association is in place.
   defp insert_adventure_character(adventure_id, character_id) do
     %AdventureCharacter{}
-    |> AdventureCharacter.changeset(%{"adventure_id" => adventure_id, "character_id" => character_id})
+    |> AdventureCharacter.changeset(%{
+      "adventure_id" => adventure_id,
+      "character_id" => character_id
+    })
     |> Repo.insert()
   end
 
@@ -601,7 +604,10 @@ defmodule ShotElixir.Adventures do
   # and broadcasts once after every association is in place.
   defp insert_adventure_villain(adventure_id, character_id) do
     %AdventureVillain{}
-    |> AdventureVillain.changeset(%{"adventure_id" => adventure_id, "character_id" => character_id})
+    |> AdventureVillain.changeset(%{
+      "adventure_id" => adventure_id,
+      "character_id" => character_id
+    })
     |> Repo.insert()
   end
 

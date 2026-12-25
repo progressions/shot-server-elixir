@@ -434,7 +434,9 @@ defmodule ShotElixir.AdventuresTest do
 
       villains =
         for i <- 1..5 do
-          {:ok, c} = Characters.create_character(%{name: "Villain #{i}", campaign_id: campaign.id})
+          {:ok, c} =
+            Characters.create_character(%{name: "Villain #{i}", campaign_id: campaign.id})
+
           c.id
         end
 
